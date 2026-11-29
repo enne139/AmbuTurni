@@ -888,7 +888,8 @@ Future<List<Assistenza>> getAssistenzePerPersona(String personaId) async {
   final db = await getDb();
   final rows = await db.rawQuery('''
     SELECT a.*,
-           ass.nome AS associazione_nome
+           ass.nome AS associazione_nome,
+           ass.colore AS associazione_colore
     FROM assistenze a
     LEFT JOIN associazioni ass ON ass.id = a.associazione_id
     WHERE a.eq1_autista_id = ? OR a.eq1_cs_id = ? OR a.eq1_terzo_id = ? OR a.eq1_quarto_id = ? OR a.eq1_centralinista_id = ?
@@ -902,7 +903,8 @@ Future<Assistenza?> getAssistenzaById(String id) async {
   final db = await getDb();
   final rows = await db.rawQuery('''
     SELECT a.*,
-           ass.nome AS associazione_nome
+           ass.nome AS associazione_nome,
+           ass.colore AS associazione_colore
     FROM assistenze a
     LEFT JOIN associazioni ass ON ass.id = a.associazione_id
     WHERE a.id = ?

@@ -6,6 +6,7 @@ import '../../db/models.dart';
 import '../../providers/app_provider.dart';
 import '../../utils/format.dart';
 import '../../utils/theme.dart';
+import '../../widgets/assistenza_card.dart';
 import '../../widgets/calendario_mensile.dart';
 import 'assistenza_form.dart';
 import 'assistenza_detail.dart';
@@ -200,7 +201,7 @@ class _AssistenzeListState extends State<AssistenzeList> {
               testoVuoto: 'Nessuna assistenza in questo giorno',
               giornoSelezionato: _giornoSelezionato,
               onSelezionaGiorno: (g) => setState(() => _giornoSelezionato = g),
-              itemBuilder: (ctx, a) => _AssistenzaCard(
+              itemBuilder: (ctx, a) => AssistenzaCard(
                 assistenza: a,
                 onTap: () => _apriDettaglio(a.id),
               ),
@@ -231,7 +232,7 @@ class _AssistenzeListState extends State<AssistenzeList> {
                   itemCount: assistenze.length,
                   itemBuilder: (ctx, i) {
                     final a = assistenze[i];
-                    return _AssistenzaCard(
+                    return AssistenzaCard(
                       assistenza: a,
                       onTap: () => _apriDettaglio(a.id),
                     );
@@ -240,52 +241,6 @@ class _AssistenzeListState extends State<AssistenzeList> {
       floatingActionButton: FloatingActionButton(
         onPressed: _nuovaAssistenza,
         child: const Icon(Icons.add),
-      ),
-    );
-  }
-}
-
-/// Card di un'assistenza, condivisa tra la lista e la vista calendario
-/// (estratta dall'itemBuilder inline quando è arrivato il calendario).
-class _AssistenzaCard extends StatelessWidget {
-  final Assistenza assistenza;
-  final VoidCallback onTap;
-  const _AssistenzaCard({required this.assistenza, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    final a = assistenza;
-    return Card(
-      margin: const EdgeInsets.only(bottom: 10),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Row(children: [
-            Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                color: kPrimary.withValues(alpha: 0.15),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: kPrimary.withValues(alpha: 0.4)),
-              ),
-              alignment: Alignment.center,
-              child: Text('#${a.numeroProgressivo ?? '—'}',
-                  style: const TextStyle(color: kPrimary, fontWeight: FontWeight.bold, fontSize: 13)),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(formatDate(a.data), style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15)),
-                if (a.associazioneNome != null)
-                  Text(a.associazioneNome!, style: TextStyle(color: coloreTesto(context, 0.54), fontSize: 12)),
-              ]),
-            ),
-            Text(formatOre(a.ore), style: const TextStyle(color: kPrimary, fontWeight: FontWeight.w600)),
-          ]),
-        ),
       ),
     );
   }

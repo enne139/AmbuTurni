@@ -162,6 +162,7 @@ lib/
 │   ├── anag_pickers.dart          PersonaPicker, OspedalePicker, MaterialePicker (RawAutocomplete + Aggiungi...)
 │   ├── calendario_mensile.dart    CalendarioMensile<T>: vista calendario generica (turni e assistenze)
 │   ├── turno_card.dart            TurnoCard: card condivisa tra turni_list e le viste filtrate
+│   ├── assistenza_card.dart       AssistenzaCard: idem per le assistenze (lista, calendario, viste filtrate)
 │   ├── nota_markdown.dart         NotaMarkdown: rendering markdown delle note, stile coerente col tema scuro
 │   ├── tutorial_overlay.dart      avviaTutorial(): overlay spotlight a schermo intero (nessun
 │   │                               package) per il tutorial di navigazione, vedi TutorialProvider
@@ -684,6 +685,13 @@ Actions (`build-android.yml`) usa `flutter build apk`.
   assistenze, quindi anche vista calendario che ne condivide l'AppBar):
   mostra *quale* filtro è attivo riusando il colore già assegnato
   all'associazione, con kPrimary come fallback se non ne ha uno.
+- **Card assistenze col colore dell'associazione (2026-11-29)**: il numero
+  progressivo delle assistenze restava sempre kPrimary, mentre quello dei
+  turni prende il colore dell'associazione. La card era duplicata in
+  `assistenze_list.dart` e `turni_filtrati_screen.dart`: ora è un unico
+  `AssistenzaCard` in `widgets/assistenza_card.dart`, speculare a
+  `TurnoCard`. Anche `getAssistenzePerPersona` e `getAssistenzaById`
+  denormalizzano `associazione_colore`, come già faceva `getAssistenze`.
 - **Eliminazione solo dal cestino nel dettaglio**: rimossi swipe e long-press
   dalle liste turni/assistenze — ridondanti col cestino già nell'AppBar del
   dettaglio, e più a rischio di cancellazione accidentale.

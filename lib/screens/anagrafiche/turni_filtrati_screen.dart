@@ -3,8 +3,8 @@ import 'package:provider/provider.dart';
 import '../../db/helpers.dart';
 import '../../db/models.dart';
 import '../../providers/app_provider.dart';
-import '../../utils/format.dart';
 import '../../utils/theme.dart';
+import '../../widgets/assistenza_card.dart';
 import '../../widgets/turno_card.dart';
 import '../assistenze/assistenza_detail.dart';
 import '../turni/turno_detail.dart';
@@ -69,7 +69,7 @@ class _TurniPersonaScreenState extends State<TurniPersonaScreen> {
                     ],
                     if (_assistenze.isNotEmpty) ...[
                       _SezioneTitolo('Assistenze (${_assistenze.length})'),
-                      ..._assistenze.map((a) => _AssistenzaCard(
+                      ..._assistenze.map((a) => AssistenzaCard(
                             assistenza: a,
                             onTap: () => Navigator.push(
                               context,
@@ -149,50 +149,6 @@ class _SezioneTitolo extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
       child: Text(titolo, style: const TextStyle(color: kPrimary, fontWeight: FontWeight.w600, fontSize: 14)),
-    );
-  }
-}
-
-/// Card di un'assistenza, stile analogo a TurnoCard ma senza tipologia/servizi.
-class _AssistenzaCard extends StatelessWidget {
-  final Assistenza assistenza;
-  final VoidCallback onTap;
-  const _AssistenzaCard({required this.assistenza, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      margin: const EdgeInsets.only(bottom: 10),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Row(children: [
-            Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                color: kPrimary.withValues(alpha: 0.15),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: kPrimary.withValues(alpha: 0.4)),
-              ),
-              alignment: Alignment.center,
-              child: Text('#${assistenza.numeroProgressivo ?? '—'}',
-                  style: const TextStyle(color: kPrimary, fontWeight: FontWeight.bold, fontSize: 13)),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(formatDate(assistenza.data), style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15)),
-                if (assistenza.associazioneNome != null)
-                  Text(assistenza.associazioneNome!, style: TextStyle(color: coloreTesto(context, 0.54), fontSize: 12)),
-              ]),
-            ),
-            Text(formatOre(assistenza.ore), style: const TextStyle(color: kPrimary, fontWeight: FontWeight.w600)),
-          ]),
-        ),
-      ),
     );
   }
 }
