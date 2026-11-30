@@ -55,6 +55,15 @@ String _titoloSlot(SlotPiano s) {
   return '${s.macro} · ${s.fascia.etichetta}';
 }
 
+/// Una voce del menù ⋮ dell'AppBar del piano: icona ed etichetta insieme,
+/// così ogni voce del menù si disegna allo stesso modo.
+class _AzionePiano {
+  final IconData icona;
+  final String etichetta;
+  final VoidCallback onPressed;
+  const _AzionePiano(this.icona, this.etichetta, this.onPressed);
+}
+
 /// Tool "Piano turni": carica il foglio Google mensile dei turni
 /// dell'associazione (stesso foglio del tool HTML preesistente) e lo mostra
 /// come calendario: pallini colorati per fascia sui giorni con buchi, tap su
@@ -445,41 +454,7 @@ class _PianoTurniScreenState extends State<PianoTurniScreen>
       appBar: AppBar(
         title: const Text('Piano turni'),
         actions: [
-          if (_piano != null && !_loading) ...[
-            _menuFiltriRuoli(),
-            IconButton(
-              icon: const Icon(Icons.person_search),
-              tooltip: 'Cerca volontario',
-              onPressed: _cercaVolontario,
-            ),
-            if (_fogliSalvati.length > 1)
-              IconButton(
-                icon: const Icon(Icons.history),
-                tooltip: 'Fogli salvati',
-                onPressed: _apriFogliSalvati,
-              ),
-            IconButton(
-              icon: const Icon(Icons.open_in_new),
-              tooltip: 'Apri il foglio nel browser',
-              onPressed: _apriFoglioNelBrowser,
-            ),
-            IconButton(
-              icon: const Icon(Icons.edit_outlined),
-              tooltip: 'Cambia foglio',
-              // Campo URL svuotato: qui si arriva per incollare il foglio di
-              // un mese nuovo, e il link vecchio andrebbe comunque cancellato
-              // a mano (i mesi già caricati restano nei Fogli salvati).
-              onPressed: () => setState(() {
-                _urlCtrl.clear();
-                _piano = null;
-              }),
-            ),
-            IconButton(
-              icon: const Icon(Icons.refresh),
-              tooltip: 'Ricarica',
-              onPressed: _ricaricaTutto,
-            ),
-          ],
+          if (_piano != null && !_loading) ..._azioniAppBar(context),
         ],
       ),
       body: _loading
@@ -489,6 +464,49 @@ class _PianoTurniScreenState extends State<PianoTurniScreen>
               : _calendario(_piano!),
     );
   }
+
+  /// Azioni dell'AppBar a piano caricato: fuori resta solo il filtro ruoli,
+  /// tutto il resto sta nel menù ⋮ su qualsiasi schermo. Con sei icone il
+  /// titolo finiva troncato sul telefono, e l'utente ha preferito un'unica
+  /// AppBar uguale ovunque a una che cambia con la larghezza.
+  List<Widget> _azioniAppBar(BuildContext context) {
+    final voci = [
+      _AzionePiano(Icons.person_search, 'Cerca volontario', _cercaVolontario),
+      if (_fogliSalvati.length > 1)
+        _AzionePiano(Icons.history, 'Fogli salvati', _apriFogliSalvati),
+      _AzionePiano(Icons.open_in_new, 'Apri il foglio nel browser', _apriFoglioNelBrowser),
+      _AzionePiano(Icons.edit_outlined, 'Cambia foglio', _cambiaFoglio),
+      _AzionePiano(Icons.refresh, 'Ricarica', _ricaricaTutto),
+    ];
+    return [
+      _menuFiltriRuoli(),
+      PopupMenuButton<_AzionePiano>(
+        tooltip: 'Altre azioni',
+        onSelected: (azione) => azione.onPressed(),
+        itemBuilder: (_) => [
+          for (final azione in voci)
+            PopupMenuItem(
+              value: azione,
+              child: Row(
+                children: [
+                  Icon(azione.icona, size: 20, color: coloreTesto(context, 0.7)),
+                  const SizedBox(width: 12),
+                  Text(azione.etichetta),
+                ],
+              ),
+            ),
+        ],
+      ),
+    ];
+  }
+
+  /// Campo URL svuotato: qui si arriva per incollare il foglio di
+  /// un mese nuovo, e il link vecchio andrebbe comunque cancellato
+  /// a mano (i mesi già caricati restano nei Fogli salvati).
+  void _cambiaFoglio() => setState(() {
+        _urlCtrl.clear();
+        _piano = null;
+      });
 
   // ---------------------------------------------------------------------
   // Form iniziale (nessun piano caricato)

@@ -696,6 +696,13 @@ Actions (`build-android.yml`) usa `flutter build apk`.
   turni/assistenze (scelta singola, si chiude al tap) qui si spuntano più
   ruoli di fila senza riaprire il menù. Stessa logica e stessa preferenza
   (`kPrefPianoTurniRuoliEsclusi`), cambia solo dove sta il controllo.
+- **Azioni del Piano turni nel menù ⋮ (2026-11-30)**: col filtro ruoli le
+  icone dell'AppBar erano sei e su telefono il titolo finiva troncato.
+  Fuori resta solo l'icona filtro; Cerca volontario, Fogli salvati, Apri
+  nel browser, Cambia foglio e Ricarica stanno in un menù ⋮
+  (`PopupMenuButton` di voci `_AzionePiano`) su qualsiasi schermo. Una
+  prima versione lasciava le icone sopra i 600 px e raggruppava solo sotto:
+  scartata dall'utente, che vuole la stessa AppBar ovunque.
 - **Card assistenze col colore dell'associazione (2026-11-29)**: il numero
   progressivo delle assistenze restava sempre kPrimary, mentre quello dei
   turni prende il colore dell'associazione. La card era duplicata in
