@@ -446,6 +446,7 @@ class _PianoTurniScreenState extends State<PianoTurniScreen>
         title: const Text('Piano turni'),
         actions: [
           if (_piano != null && !_loading) ...[
+            _menuFiltriRuoli(),
             IconButton(
               icon: const Icon(Icons.person_search),
               tooltip: 'Cerca volontario',
@@ -717,7 +718,6 @@ class _PianoTurniScreenState extends State<PianoTurniScreen>
             ],
           ),
         ),
-        _filtriRuoli(),
         _legenda(),
         _rigaGiorniSettimana(),
         _griglia(piano, giorniConNome),
@@ -777,26 +777,36 @@ class _PianoTurniScreenState extends State<PianoTurniScreen>
     );
   }
 
-  /// FilterChip per ruolo: deselezionare un ruolo lo esclude dal conteggio
-  /// buchi (pallini e contatore), non dal dettaglio equipaggio.
-  Widget _filtriRuoli() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-      child: Wrap(
-        spacing: 6,
-        children: [
-          // Niente chip per gli aggiuntivi: non sono mai un buco, il
-          // filtro non cambierebbe nulla.
-          for (final ruolo in RuoloPiano.values.where((r) => r != RuoloPiano.aggiuntivo))
-            FilterChip(
-              label: Text(ruolo.sigla, style: const TextStyle(fontSize: 11)),
-              visualDensity: VisualDensity.compact,
-              selected: !_ruoliEsclusi.contains(ruolo),
-              onSelected: (_) => _toggleRuolo(ruolo),
-              selectedColor: kPrimary.withValues(alpha: 0.25),
-              checkmarkColor: kPrimary,
-            ),
-        ],
+  /// Filtro ruoli come icona nell'AppBar con menù a tendina: deselezionare
+  /// un ruolo lo esclude dal conteggio buchi (pallini e contatore), non dal
+  /// dettaglio equipaggio. Prima erano FilterChip in una riga sopra il
+  /// calendario: l'utente li voleva in alto, vicino alle altre icone, e la
+  /// riga liberata va alla griglia. MenuAnchor + CheckboxMenuButton (non
+  /// PopupMenuButton come nelle liste turni/assistenze) perché lì il filtro
+  /// è una scelta sola, qui si spuntano più ruoli di fila: con
+  /// closeOnActivate: false il menù resta aperto a ogni spunta.
+  /// L'icona diventa kPrimary quando almeno un ruolo è escluso: col menù
+  /// chiuso è l'unico segno che il conteggio buchi è filtrato.
+  Widget _menuFiltriRuoli() {
+    return MenuAnchor(
+      menuChildren: [
+        // Niente voce per gli aggiuntivi: non sono mai un buco, il
+        // filtro non cambierebbe nulla.
+        for (final ruolo in RuoloPiano.values.where((r) => r != RuoloPiano.aggiuntivo))
+          CheckboxMenuButton(
+            value: !_ruoliEsclusi.contains(ruolo),
+            closeOnActivate: false,
+            onChanged: (_) => _toggleRuolo(ruolo),
+            child: Text(ruolo.etichetta),
+          ),
+      ],
+      builder: (context, controller, _) => IconButton(
+        icon: Icon(
+          Icons.filter_list,
+          color: _ruoliEsclusi.isEmpty ? coloreTesto(context, 0.7) : kPrimary,
+        ),
+        tooltip: 'Ruoli da contare nei buchi',
+        onPressed: () => controller.isOpen ? controller.close() : controller.open(),
       ),
     );
   }

@@ -410,7 +410,9 @@ Actions (`build-android.yml`) usa `flutter build apk`.
   tap (card in sequenza operativa fissa richiesta dall'utente: H24 m/p,
   centralino giorno, H12 m/p, H24 s/n, centralino sera, assistenze, gettoni),
   filtri ruolo persistiti (il Quarto è spesso scoperto per scelta: senza
-  filtro i pallini sarebbero ovunque), ultimo URL in shared_preferences e
+  filtro i pallini sarebbero ovunque; dal 2026-11-30 sono un'icona filtro
+  nell'AppBar con menù a tendina a spunte, non più chip sopra il
+  calendario), ultimo URL in shared_preferences e
   ricaricato all'apertura, più archivio multi-mese ("aaaa-mm" → URL, come lo
   storico del tool HTML: ogni mese ha un suo foglio) con lista nel form
   (ogni voce ha copia-link negli appunti e rimozione; "Cambia foglio" svuota
@@ -685,6 +687,15 @@ Actions (`build-android.yml`) usa `flutter build apk`.
   assistenze, quindi anche vista calendario che ne condivide l'AppBar):
   mostra *quale* filtro è attivo riusando il colore già assegnato
   all'associazione, con kPrimary come fallback se non ne ha uno.
+- **Filtro ruoli del Piano turni nell'AppBar (2026-11-30)**: i FilterChip
+  dei ruoli occupavano una riga sopra il calendario; l'utente li voleva in
+  alto, vicino alle altre icone, con un menù a tendina. Ora sono
+  un'icona `filter_list` (prima delle actions, kPrimary se almeno un ruolo
+  è escluso) che apre un `MenuAnchor` di `CheckboxMenuButton` con
+  `closeOnActivate: false`: a differenza del `PopupMenuButton` delle liste
+  turni/assistenze (scelta singola, si chiude al tap) qui si spuntano più
+  ruoli di fila senza riaprire il menù. Stessa logica e stessa preferenza
+  (`kPrefPianoTurniRuoliEsclusi`), cambia solo dove sta il controllo.
 - **Card assistenze col colore dell'associazione (2026-11-29)**: il numero
   progressivo delle assistenze restava sempre kPrimary, mentre quello dei
   turni prende il colore dell'associazione. La card era duplicata in
@@ -2542,7 +2553,7 @@ Actions (`build-android.yml`) usa `flutter build apk`.
   assorbito; anche una riga col titolo di un altro blocco in colonna A
   chiude l'estensione. Nuovo ruolo `RuoloPiano.aggiuntivo`: **mai un buco**
   (`SlotPiano.buco` lo esclude, i buchi si contano solo sui 4 ruoli base,
-  come chiesto), nessun chip nei filtri ruolo (non cambierebbe nulla). Una
+  come chiesto), nessuna voce nel filtro ruoli (non cambierebbe nulla). Una
   riga SOC/ALL vuota genera comunque uno slot (`SlotPiano.postoLibero`),
   mostrato nel dettaglio coi due trattini "—" come ogni colonna vuota (una
   prima versione scriveva "posto libero": scartata dall'utente, l'etichetta
