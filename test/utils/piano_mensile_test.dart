@@ -217,6 +217,44 @@ void main() {
       expect(piano.buchiDelGiorno(1), hasLength(3));
     });
 
+    test('esempio reale: 5ª riga SOC/ALL vuota, 6ª ALL compilata', () {
+      // Caso del foglio di dicembre 2026: le righe in più possono avere
+      // etichetta "ALL" e mescolarsi con "SOC/ALL" nello stesso blocco.
+      final excel = base('LUN 1');
+      scrivi(excel, 'LUN 1', 'A6', 'ASSISTENZA');
+      scrivi(excel, 'LUN 1', 'A7', 'Mercatino');
+      const etichette = ['AUT', 'CAP', 'SOC/ALL', 'SOC/ALL', 'SOC/ALL', 'ALL'];
+      for (var i = 0; i < etichette.length; i++) {
+        scrivi(excel, 'LUN 1', 'B${6 + i}', etichette[i]);
+      }
+      scrivi(excel, 'LUN 1', 'C6', 'Rossi');
+      scrivi(excel, 'LUN 1', 'C11', 'Pino');
+
+      final piano = parsa(excel);
+      final aggiuntivi = piano
+          .delGiorno(1)
+          .where((s) => s.ruolo == RuoloPiano.aggiuntivo)
+          .toList();
+      expect(aggiuntivi.map((s) => s.titolare), ['', 'Pino']);
+      expect(aggiuntivi.map((s) => s.postoLibero), [true, false]);
+      expect(piano.giorniInServizio('pino'), {1});
+    });
+
+    test('righe aggiuntive con sola etichetta ALL', () {
+      final excel = base('LUN 1');
+      blocco(excel, 6, 'ASSISTENZA');
+      scrivi(excel, 'LUN 1', 'A7', 'Concerto');
+      scrivi(excel, 'LUN 1', 'B10', 'ALL');
+      scrivi(excel, 'LUN 1', 'B11', 'ALL');
+      scrivi(excel, 'LUN 1', 'C11', 'Extra');
+
+      final aggiuntivi = parsa(excel)
+          .delGiorno(1)
+          .where((s) => s.ruolo == RuoloPiano.aggiuntivo)
+          .toList();
+      expect(aggiuntivi.map((s) => s.titolare), ['', 'Extra']);
+    });
+
     test('il blocco successivo dopo le righe SOC/ALL viene letto normalmente', () {
       final excel = base('LUN 1');
       blocco(excel, 6, 'H24', aggiuntive: 1); // righe 6-10

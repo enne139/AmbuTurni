@@ -2572,6 +2572,13 @@ Actions (`build-android.yml`) usa `flutter build apk`.
   aggiuntive partono sempre dalla 5ª.
   Gli aggiuntivi entrano in `cercaNome`/`giorniInServizio` e nel template
   check di ASSISTENZA/GETTONE come i ruoli base.
+  **Aggiornamento 2026-12-02:** il parser riconosce anche l'etichetta
+  "ALL" (oltre a "SOC/ALL"). Nel foglio reale di dicembre 2026 le righe in
+  più sono spesso "ALL", anche mescolate a "SOC/ALL" nello stesso blocco
+  (5ª riga "SOC/ALL" vuota, 6ª "ALL" compilata): riconoscendo solo
+  "SOC/ALL" il blocco si fermava prima e chi stava dopo spariva dal
+  dettaglio e dalla ricerca. Restano escluse AUT/CAP/SOC, per non
+  assorbire un blocco attaccato senza riga vuota.
 - **Piano turni: tutti i propri turni del mese nel calendario in un colpo
   (2026-10-22)**: richiesta esplicita. L'intent Android di `add_2_calendar`
   crea **un evento alla volta** (si apre l'editor del calendario per

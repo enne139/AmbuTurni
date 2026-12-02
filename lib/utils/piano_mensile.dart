@@ -11,7 +11,7 @@
 // - Dalla riga 6 in giù, blocchi riconosciuti dalla colonna A:
 //   * H12/H24/ASSISTENZA/GETTONE: 4 righe di ruoli (Autista, Cs, Terzo,
 //     Quarto, a partire dalla riga del titolo), seguite da zero o più righe
-//     "SOC/ALL" in colonna B = possibili persone in più, che non contano mai
+//     "SOC/ALL" o "ALL" in colonna B = possibili persone in più, che non contano mai
 //     come buco (i buchi si contano solo sui 4 ruoli); la fascia oraria è nel testo
 //     in colonna A della seconda riga (MATT/POM/SER/NOT), default mattina se
 //     scheda diurna altrimenti sera. Un blocco ASSISTENZA/GETTONE senza
@@ -22,7 +22,7 @@
 //   * USCITA MEZZI: blocco fisso da saltare (6 righe).
 // - Colonna B su ogni riga: solo l'etichetta del ruolo (AUT/CAP/SOC/ALL),
 //   non letta per i 4 ruoli base — il ruolo si ricava dalla posizione della
-//   riga; serve solo a riconoscere le righe aggiuntive "SOC/ALL".
+//   riga; serve solo a riconoscere le righe aggiuntive "SOC/ALL" o "ALL".
 // - Colonna C: chi è di turno (titolare); colonna D: possibili sostituti.
 //   Entrambe vuote = buco.
 // - Colonna I: note libere, su una qualunque delle righe del blocco (anche
@@ -392,11 +392,14 @@ int _parseFoglio(
   String sostituti(int riga) => testo(riga, 3);
   // Colonna I: nota della riga.
   String note(int riga) => testo(riga, 8);
-  // Riga aggiuntiva di un blocco: etichetta "SOC/ALL" in colonna B (spazi
-  // tollerati). Solo questa etichetta, non AUT/CAP/...: un blocco successivo
-  // attaccato senza riga vuota inizia con "AUT" e non va assorbito.
-  bool rigaAggiuntiva(int riga) =>
-      testo(riga, 1).toUpperCase().replaceAll(' ', '') == 'SOC/ALL';
+  // Riga aggiuntiva di un blocco: etichetta "SOC/ALL" o "ALL" in colonna B
+  // (spazi tollerati). Nel foglio reale compaiono entrambe, anche mescolate
+  // nello stesso blocco (es. 5ª riga "SOC/ALL" vuota e 6ª "ALL" compilata):
+  // riconoscerne una sola troncava il blocco e nascondeva chi veniva dopo.
+  // Solo queste etichette, non AUT/CAP/...: un blocco successivo attaccato
+  // senza riga vuota inizia con "AUT" e non va assorbito.
+  bool rigaAggiuntiva(int riga) => const {'SOC/ALL', 'ALL'}
+      .contains(testo(riga, 1).toUpperCase().replaceAll(' ', ''));
   bool rigaVuota(int riga) => titolare(riga).isEmpty && sostituti(riga).isEmpty;
 
   var r = 6;
@@ -457,7 +460,7 @@ int _parseFoglio(
     final descrizione = descrizioneTesto.toUpperCase();
     final orario = testo(r + 2, 0);
 
-    // Righe "SOC/ALL" dopo i 4 ruoli base: possibili persone in più, anche
+    // Righe "SOC/ALL"/"ALL" dopo i 4 ruoli base: possibili persone in più, anche
     // più d'una. Una riga col titolo di un altro blocco chiude comunque.
     var aggiuntive = 0;
     while (r + 4 + aggiuntive <= maxRiga &&
