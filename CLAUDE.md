@@ -291,11 +291,13 @@ backend/                            API Go+PostgreSQL dell'elenco condiviso ospe
 .github/workflows/build-web.yml      CI Docker versione web (build Flutter + backend Go + nginx,
                                      un'unica immagine — build-backend.yml è stato rimosso)
 Dockerfile                          build multi-stage: web Flutter + binario backend Go +
-                                     nginx (root: serve tutto il progetto, backend/ incluso)
+                                     build React (react/, servita sotto /v2/) + nginx
+                                     (root: serve tutto il progetto, backend/ incluso)
 docker-entrypoint.sh                avvia backend Go in sottofondo + nginx in primo piano
 nginx.conf                          SPA fallback + cache statica + reverse proxy /api/ e
                                      /admin/ verso il backend Go + header X-Robots-Tag
-                                     (sito non indicizzato, vedi Decisioni tecniche)
+                                     (sito non indicizzato, vedi Decisioni tecniche) +
+                                     /v2/ per la versione React (cache lunga su /v2/assets/)
 react/                              riscrittura in React, vedi "Riscrittura React (react/)"
 windows/                            progetto CMake generato da flutter create --platforms windows
 assets/icon/                        sorgenti icona app (SVG + PNG 1024×1024), vedi sotto

@@ -12,3 +12,7 @@ test
 .vscode
 *.iml
 README.md
+# Dipendenze e build della versione React: lo stage build-react le rifà da
+# package-lock.json, copiarle dall'host porterebbe binari di un altro sistema.
+react/node_modules
+react/dist

@@ -2,6 +2,8 @@
 # (backend/, elenco condiviso ospedali), serviti insieme da nginx — un solo
 # container, nginx fa da reverse proxy su /api/ verso il backend. Vedi
 # .github/workflows/build-web.yml per come viene costruita e pubblicata.
+# Dentro c'è anche la riscrittura in React (react/), servita sotto /v2/
+# mentre la versione Flutter resta alla radice.
 
 # Stage 1: build della web app. Stessa immagine e versione pinnata di
 # .github/workflows/build-android.yml (Flutter/SDK preinstallati, build
@@ -24,7 +26,18 @@ RUN go mod download
 COPY backend/. .
 RUN CGO_ENABLED=0 go build -o /ambuturni-backend .
 
-# Stage 3: nginx (file statici Flutter + reverse proxy) e il binario del
+# Stage 3: build della riscrittura React (react/), servita sotto /v2/.
+# Node pinnato sulla major LTS, come golang e nginx: le patch arrivano a ogni
+# build, il cambio di major si fa a mano. `npm ci` usa le versioni esatte di
+# package-lock.json, come pubspec.lock per Flutter.
+FROM node:26-alpine AS build-react
+WORKDIR /app/react
+COPY react/package.json react/package-lock.json ./
+RUN npm ci
+COPY react/. .
+RUN npm run build
+
+# Stage 4: nginx (file statici Flutter + reverse proxy) e il binario del
 # backend, avviati insieme da docker-entrypoint.sh. Niente toolchain
 # Flutter/Go nell'immagine finale.
 # nginx pinnato sul ramo stable (1.30), come golang:1.25-alpine sopra: le
@@ -33,6 +46,7 @@ RUN CGO_ENABLED=0 go build -o /ambuturni-backend .
 # portare a mano al nuovo ramo stable quando esce (ogni anno, in primavera).
 FROM nginx:1.30-alpine
 COPY --from=build-web /app/build/web /usr/share/nginx/html
+COPY --from=build-react /app/react/dist /usr/share/nginx/html/v2
 COPY --from=build-backend /ambuturni-backend /app/backend/ambuturni-backend
 COPY --from=build-backend /app/backend/public /app/backend/public
 COPY nginx.conf /etc/nginx/conf.d/default.conf
