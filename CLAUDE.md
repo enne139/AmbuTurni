@@ -8,6 +8,12 @@
 > materiali usati condivisi) con una pagina admin di gestione — non è un
 > backend di sincronizzazione dei dati dell'app (turni, persone,
 > assistenze... restano locali sul device, vedi Decisioni tecniche).
+>
+> **Dal 2026-12-08 è in corso una riscrittura in React** in `react/`, per
+> avere da un solo codice la web app installabile (PWA) e l'APK (con
+> Capacitor), al posto di Flutter. Nell'immagine Docker è servita sotto
+> `/v2/`, mentre la versione Flutter resta alla radice. Vedi la sezione
+> "Riscrittura React (`react/`)".
 
 ---
 
@@ -50,6 +56,14 @@
    come Release GitHub, e pubblica anche l'immagine Docker della versione
    web (build-web.yml) su `ghcr.io` con un tag pari alla versione — il
    deploy sul server resta comunque manuale.
+10. **Schema DB uguale nelle due versioni:** finché Flutter e React convivono,
+   ogni cambiamento allo schema va fatto in tutte e due, con lo stesso numero
+   di versione (`kVersioneDb` in Flutter, `VERSIONE_DB` + `MIGRAZIONI` in
+   `react/src/db/schema.ts`, salvato in `PRAGMA user_version`). L'APK React
+   dovrà aprire il database lasciato sul telefono dall'app Flutter, e i backup
+   JSON passano da un'app all'altra. Per il codice in `react/` valgono le
+   stesse regole: commenti in italiano, test (`npm test`), `npx tsc -b` e
+   `npx oxlint` senza errori, prova manuale dell'utente prima del commit.
 
 ---
 
@@ -282,9 +296,143 @@ docker-entrypoint.sh                avvia backend Go in sottofondo + nginx in pr
 nginx.conf                          SPA fallback + cache statica + reverse proxy /api/ e
                                      /admin/ verso il backend Go + header X-Robots-Tag
                                      (sito non indicizzato, vedi Decisioni tecniche)
+react/                              riscrittura in React, vedi "Riscrittura React (react/)"
 windows/                            progetto CMake generato da flutter create --platforms windows
 assets/icon/                        sorgenti icona app (SVG + PNG 1024×1024), vedi sotto
 ```
+
+---
+
+## Riscrittura React (`react/`)
+
+Obiettivo: sostituire Flutter con un solo codice React per web (PWA
+installabile e offline) e Android (APK con Capacitor). Si procede per tappe;
+il piano e il registro stanno nel secondo cervello dell'utente, non qui.
+Finché la riscrittura non arriva alla parità, Flutter resta la versione
+pubblicata e le release continuano come prima.
+
+**Stack:** Vite + React + TypeScript, MUI (stessi colori di `theme.dart`),
+react-router, `@sqlite.org/sqlite-wasm`, `vite-plugin-pwa` (Workbox),
+Vitest. Versione dell'app in `react/package.json`.
+
+```
+react/
+├── vite.config.ts            base /v2/, manifest PWA ("AmbuTurni v2", scope /v2/),
+│                              cache offline Workbox, versione iniettata in __VERSIONE_APP__
+├── public/                   favicon e icone, copiate da web/
+└── src/
+    ├── main.tsx, App.tsx     avvio: apre il database, tema, router, barra delle schede
+    ├── tema.ts               temi MUI chiaro/scuro, coloreDaHex (ARGB Flutter -> CSS),
+    │                          preferenza del tema
+    ├── db/
+    │   ├── schema.ts         schema SQL v20 copiato da database.dart, VERSIONE_DB,
+    │   │                      MIGRAZIONI (dalla v21), campi iniziali dei servizi
+    │   ├── motore.ts         parte sincrona: preparaDatabase (schema/migrazioni via
+    │   │                      PRAGMA user_version), query, esegui, blocco (transazione)
+    │   ├── worker.ts         SQLite nel Web Worker, file su OPFS (VFS opfs-sahpool)
+    │   ├── client.ts         `db`: interfaccia Db asincrona che parla col worker
+    │   └── tipi.ts           Db, Riga, Valore, Istruzione
+    ├── backup/
+    │   ├── formato.ts        leggiBackup: controlli e normalizzazioni dei formati vecchi
+    │   │                      (RN "tables", date ISO, tipologie pre-v8, descrizione->orario)
+    │   ├── backup.ts         esportaBackup/importaBackup compatibili con backup.dart,
+    │   │                      preferenze nel backup, ricalcolo numerazioni e num_servizi
+    │   ├── esportazioni.ts   JSON leggibile e CSV dei servizi (BOM, ";", date GG/MM/AAAA)
+    │   ├── campiCondivisi.ts esporta/importa i campi dei servizi (ambuturni_campi_servizio)
+    │   └── ospedali.ts       import/export degli ospedali
+    ├── dati/                 modelli e letture (helpers.ts, campi.ts), Anagrafiche
+    │                          (contesto con persone, ospedali, associazioni...), DatiContext
+    │                          (contatore delle modifiche, useCaricamento)
+    ├── stato/                StatoApp (navigazione, tools attivi, account, tutorial: i
+    │                          provider Flutter), tools.tsx (elenco dei tool), ricordato.ts
+    │                          (useRicordato: stato che sopravvive al cambio di scheda)
+    ├── piano/                Piano turni senza interfaccia: xlsx.ts (lettore XLSX con
+    │                          fflate), pianoMensile.ts (port di piano_mensile.dart, stessa
+    │                          cache JSON), calendarioIcs.ts, salvaCalendario.ts (.ics nel
+    │                          browser o dal backend sui telefoni), statoPiano.ts (stato
+    │                          fuori da React), parser.worker.ts, xlsxDiProva.ts (per i test)
+    ├── schermate/            attivita/ (turni e assistenze: lista, calendario, dettaglio,
+    │                          moduli, note), anagrafiche/, Statistiche, piano/ (Piano turni,
+    │                          ricerca volontario), tools/ (materiali, ospedali con mappa
+    │                          Leaflet caricata a parte, tessere, formazione, comunicati),
+    │                          impostazioni/ (backup, navigazione, aspetto, campi, tools,
+    │                          backend, account)
+    ├── componenti/           Pagina (barra in alto, indietro, FAB), Dialoghi (conferma,
+    │                          testo, avvisi), Tutorial, CalendarioMensile, Selettori,
+    │                          Equipaggio, CampiServizio, Accesso, Sezione, ScorriPerEliminare
+    ├── utils/                format.ts (date/ore), prefs.ts (localStorage), file.ts,
+    │                          backend.ts (API condivisa), geocoding.ts, comunicati.ts,
+    │                          tessere.ts
+    └── test/dbMemoria.ts     database in memoria per i test in Node
+```
+
+**Comandi** (dentro `react/`):
+
+```bash
+npm install
+npm run dev        # http://localhost:5173/v2/
+npm test           # Vitest
+npx tsc -b         # controllo dei tipi
+npx oxlint         # lint
+npm run build      # dist/, servita dall'immagine Docker sotto /v2/
+```
+
+**Decisioni:**
+
+- **SQLite in Wasm, non IndexedDB:** stesso schema e stesse query della
+  versione Flutter, backup JSON identico, e la stessa base funziona nel
+  browser e nella WebView dell'APK. Il database vive in un Web Worker
+  (l'API sincrona e OPFS funzionano solo lì) con il VFS `opfs-sahpool`, che
+  non richiede gli header COOP/COEP: quelli romperebbero mappe e risorse
+  esterne. Limite: una sola scheda alla volta, la seconda mostra un errore
+  invece di aprire un database vuoto. Senza OPFS l'app parte con un database
+  in memoria e Impostazioni avvisa che i dati non restano.
+- **Schema dalla v20, migrazioni vecchie solo in Flutter:** un database più
+  vecchio arriva qui solo come backup JSON, normalizzato da `leggiBackup`.
+  L'interfaccia `Db` (tipi.ts) permette di provare backup e query in Node con
+  un database in memoria.
+- **Import del backup:** stesse regole di `importBackup` in Flutter (FK spente
+  fuori dalla transazione, righe non valide scartate e contate,
+  `campi_servizio` tenuta se il backup non la contiene, preferenze
+  ripristinate con le stesse eccezioni). In più le colonne di ogni riga si
+  controllano con `pragma_table_info` prima di costruire l'INSERT: i nomi
+  vengono dal file e non devono finire nella query senza controllo.
+- **Preferenze con le chiavi di shared_preferences:** in localStorage con
+  prefisso `flutter.` e valore JSON, come le scrive Flutter sul web. Le due
+  versioni stanno sullo stesso indirizzo, quindi React trova le preferenze
+  già impostate in Flutter.
+- **Servita sotto `/v2/`:** service worker e manifest con scope `/v2/` e `id`
+  diverso, così le due versioni si installano come due app separate e non si
+  toccano. Manifest chiamato `manifest.json` perché nginx non conosce
+  `.webmanifest`. Vite mette l'hash nei nomi dei file: in `nginx.conf`
+  `/v2/assets/` ha cache lunga `immutable` (sicura, al contrario di Flutter),
+  il resto di `/v2/` `no-cache`. Per l'APK si costruirà con `--base=./`.
+- **Aggiornamenti con conferma:** `registerType: 'prompt'`, l'utente preme
+  Aggiorna; un ricaricamento automatico farebbe perdere un modulo a metà.
+- **Stato che sopravvive al cambio di scheda:** in Flutter le schede restano
+  montate (IndexedStack), qui le pagine si smontano. Filtri e ricerche usano
+  `useRicordato`; il Piano turni tiene piano, giorno e fogli in
+  `piano/statoPiano.ts` (store con `useSyncExternalStore`), così non si
+  riscarica il foglio a ogni ritorno sulla scheda.
+- **XLSX letto a mano:** un .xlsx è uno zip di XML; `piano/xlsx.ts` lo apre
+  con fflate e legge celle e stringhe condivise con espressioni regolari.
+  SheetJS sarebbe stato molto più pesante per leggere solo dei valori. La
+  decodifica gira in un Web Worker; i test costruiscono i file in memoria
+  (`xlsxDiProva.ts`), con gli stessi casi di `piano_mensile_test.dart`.
+- **Cache del piano condivisa:** chiave `piano_turni_cache_<aaaa-mm>` nelle
+  preferenze e stesso JSON di Flutter, quindi le due versioni leggono la
+  stessa cache.
+- **Calendario sul web:** sul computer si scarica il .ics; su iPhone e
+  Android il file passa da `/api/calendario.ics` del backend (compresso
+  nell'indirizzo), come in Flutter, perché solo una vera risposta HTTP
+  apre "Aggiungi al calendario".
+- **Raggi degli angoli in px:** in `sx` un `borderRadius` numerico è un
+  multiplo di `shape.borderRadius` del tema (12): `2` vale 24px e un
+  riquadro di 44px diventa un cerchio. Si scrive in px (`'8px'`), con gli
+  stessi valori dei `BorderRadius.circular` di Flutter.
+- **Popup del browser:** `window.open` va chiamato dentro il clic; con
+  contenuti che arrivano dopo (PDF dei comunicati) si apre prima una scheda
+  vuota e poi le si cambia indirizzo.
 
 ---
 
