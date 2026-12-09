@@ -5,6 +5,8 @@ import CloudOutlined from '@mui/icons-material/CloudOutlined'
 import Download from '@mui/icons-material/Download'
 import HandymanOutlined from '@mui/icons-material/HandymanOutlined'
 import HomeOutlined from '@mui/icons-material/HomeOutlined'
+import InstallMobileOutlined from '@mui/icons-material/InstallMobileOutlined'
+import IosShare from '@mui/icons-material/IosShare'
 import PaletteOutlined from '@mui/icons-material/PaletteOutlined'
 import PersonOutline from '@mui/icons-material/PersonOutlined'
 import SchoolOutlined from '@mui/icons-material/SchoolOutlined'
@@ -49,6 +51,7 @@ import { TOOLS_DISPONIBILI } from '../../stato/tools'
 import type { ModalitaTema } from '../../tema'
 import { Backend, normalizzaUrl } from '../../utils/backend'
 import { salvaFile, scegliFile } from '../../utils/file'
+import { installa, useInstallazione } from '../../utils/installazione'
 import { BACKEND_URL_DEFAULT, backendUrl, leggiBool, PREF, scriviPref } from '../../utils/prefs'
 
 // Impostazioni (impostazioni_screen.dart): backup, navigazione, aspetto,
@@ -75,6 +78,7 @@ export default function Impostazioni(p: Props) {
             Questo browser non può salvare i dati: alla chiusura spariscono. Esporta un backup prima di uscire.
           </Alert>
         )}
+        <SezioneInstallazione />
         <SezioneBackup ricaricaPreferenze={p.ricaricaPreferenze} />
         <Divider sx={{ my: 1.5 }} />
         <SezioneNavigazione />
@@ -213,6 +217,35 @@ function SezioneBackup({ ricaricaPreferenze }: { ricaricaPreferenze: () => void 
         </Stack>
       )}
     </Sezione>
+  )
+}
+
+/**
+ * Installazione come app, in cima perché è la prima cosa da fare sul
+ * telefono. Si vede solo nel browser quando installare si può: aperta come
+ * app, o in un browser che non lo permette, la sezione non c'è.
+ */
+function SezioneInstallazione() {
+  const stato = useInstallazione()
+  if (stato === 'nessuna') return null
+  return (
+    <>
+      <Sezione icona={<InstallMobileOutlined />} titolo="Installa l'app">
+        <Typography color="text.secondary" sx={{ fontSize: 13, mb: 1 }}>
+          Aperta dall'icona, AmbuTurni si apre a schermo intero e funziona anche senza rete.
+        </Typography>
+        {stato === 'pronta' ? (
+          <Button fullWidth variant="contained" startIcon={<InstallMobileOutlined />} onClick={() => void installa()}>
+            Installa AmbuTurni
+          </Button>
+        ) : (
+          <Typography sx={{ fontSize: 14 }}>
+            In Safari tocca <IosShare sx={{ fontSize: 18, verticalAlign: 'text-bottom' }} /> Condividi, poi «Aggiungi alla schermata Home».
+          </Typography>
+        )}
+      </Sezione>
+      <Divider sx={{ my: 1.5 }} />
+    </>
   )
 }
 

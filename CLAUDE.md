@@ -364,7 +364,8 @@ react/
     │                          Equipaggio, CampiServizio, Accesso, Sezione, ScorriPerEliminare
     ├── utils/                format.ts (date/ore), prefs.ts (localStorage), file.ts,
     │                          backend.ts (API condivisa), geocoding.ts, comunicati.ts,
-    │                          tessere.ts
+    │                          tessere.ts, installazione.ts (pulsante Installa, ios(),
+    │                          standalone())
     └── test/dbMemoria.ts     database in memoria per i test in Node
 ```
 
@@ -432,6 +433,13 @@ npm run build      # dist/, servita dall'immagine Docker sotto /v2/
   multiplo di `shape.borderRadius` del tema (12): `2` vale 24px e un
   riquadro di 44px diventa un cerchio. Si scrive in px (`'8px'`), con gli
   stessi valori dei `BorderRadius.circular` di Flutter.
+- **Pulsante "Installa l'app" in Impostazioni:** Chrome ed Edge mandano
+  `beforeinstallprompt` una volta sola, spesso prima che si apra
+  Impostazioni: `utils/installazione.ts` lo trattiene da subito (main.tsx lo
+  importa prima di React) e il pulsante chiama `prompt()`. Su iPhone non c'è
+  API, la sezione spiega Condividi > "Aggiungi alla schermata Home". Aperta
+  come app, o senza evento (Firefox, già installata, WebView dell'APK), la
+  sezione non compare.
 - **Popup del browser:** `window.open` va chiamato dentro il clic; con
   contenuti che arrivano dopo (PDF dei comunicati) si apre prima una scheda
   vuota e poi le si cambia indirizzo.

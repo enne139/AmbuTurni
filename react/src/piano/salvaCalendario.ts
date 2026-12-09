@@ -1,6 +1,7 @@
 import { backendUrl } from '../utils/prefs'
 import { normalizzaUrl } from '../utils/backend'
 import { salvaFile } from '../utils/file'
+import { ios, standalone } from '../utils/installazione'
 import { urlCalendarioBackend } from './calendarioIcs'
 
 // Consegna di un file .ics nel browser (salvaCalendarioPiattaforma della
@@ -8,17 +9,6 @@ import { urlCalendarioBackend } from './calendarioIcs'
 // telefoni un download di .ics spesso non finisce nel calendario: il file
 // passa dal backend, che lo rimanda come vera risposta text/calendar e così
 // iOS propone "Aggiungi al calendario" e Android l'app che lo importa.
-
-/** iPhone/iPad; iPadOS in Safari si presenta come un Mac, lo tradisce il touch. */
-function ios(): boolean {
-  if (/iPad|iPhone|iPod/.test(navigator.userAgent)) return true
-  return navigator.userAgent.includes('Macintosh') && navigator.maxTouchPoints > 1
-}
-
-/** Web app aperta dall'icona sulla Home: navigator.standalone è il segnale storico di iOS. */
-function standalone(): boolean {
-  return (navigator as Navigator & { standalone?: boolean }).standalone === true || matchMedia('(display-mode: standalone)').matches
-}
 
 /** Da chiamare dentro il click (o subito dopo): window.open fuori da un gesto viene bloccato. */
 export function salvaCalendario(ics: string, nomeFile: string): void {
