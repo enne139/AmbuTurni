@@ -35,13 +35,17 @@ const _deleteOrder = [
   'materiali',
   'associazioni',
   'campi_servizio',
+  'tessere',
 ];
 
-// Tabelle che l'import svuota solo se il backup le contiene: sono la
-// configurazione dell'app, non dati. Un backup precedente alla v15 non ha i
-// campi personalizzati, e svuotare la tabella lascerebbe il dispositivo
-// senza nemmeno i campi iniziali.
-const _tenuteSeAssentiNelBackup = {'campi_servizio'};
+// Tabelle che l'import svuota solo se il backup le contiene.
+// `campi_servizio` è la configurazione dell'app, non dati: un backup
+// precedente alla v15 non ha i campi personalizzati, e svuotare la tabella
+// lascerebbe il dispositivo senza nemmeno i campi iniziali. `tessere` è
+// arrivata con la v20: un backup più vecchio le lascia com'erano, uno che le
+// contiene le sostituisce (prima non si svuotavano mai, e le tessere già
+// presenti facevano scartare le righe del backup per l'id doppio).
+const _tenuteSeAssentiNelBackup = {'campi_servizio', 'tessere'};
 
 // Tabelle incluse nel backup. L'app RN è dismessa, ma i suoi vecchi backup
 // (e quelli Flutter pre-v8) restano importabili: le tabelle assenti nel file

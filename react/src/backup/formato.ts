@@ -24,8 +24,7 @@ export const TABELLE_BACKUP = [
 /**
  * Ordine di svuotamento prima dell'import: prima le righe figlie, poi i
  * padri. Con le foreign key spente non servirebbe, ma resta corretto se il
- * PRAGMA non venisse applicato. `tessere` non c'è, come nella versione
- * Flutter: un backup senza tessere le lascia com'erano.
+ * PRAGMA non venisse applicato.
  */
 export const ORDINE_SVUOTAMENTO = [
   'servizi',
@@ -39,14 +38,18 @@ export const ORDINE_SVUOTAMENTO = [
   'materiali',
   'associazioni',
   'campi_servizio',
+  'tessere',
 ] as const
 
 /**
- * Tabelle che si svuotano solo se il backup le contiene: sono configurazione,
- * non dati. Un backup precedente ai campi personalizzati lascerebbe il
- * dispositivo senza nemmeno i campi iniziali.
+ * Tabelle che si svuotano solo se il backup le contiene. `campi_servizio` è
+ * configurazione, non dati: un backup precedente ai campi personalizzati
+ * lascerebbe il dispositivo senza nemmeno i campi iniziali. `tessere` è
+ * arrivata con la v20: un backup più vecchio le lascia com'erano, uno che le
+ * contiene le sostituisce (prima non si svuotavano mai, e le tessere già
+ * presenti facevano scartare le righe del backup per l'id doppio).
  */
-export const TENUTE_SE_ASSENTI = new Set<string>(['campi_servizio'])
+export const TENUTE_SE_ASSENTI = new Set<string>(['campi_servizio', 'tessere'])
 
 export type RigaBackup = Record<string, unknown>
 

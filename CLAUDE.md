@@ -396,7 +396,7 @@ npm run build      # dist/, servita dall'immagine Docker sotto /v2/
   un database in memoria.
 - **Import del backup:** stesse regole di `importBackup` in Flutter (FK spente
   fuori dalla transazione, righe non valide scartate e contate,
-  `campi_servizio` tenuta se il backup non la contiene, preferenze
+  `campi_servizio` e `tessere` tenute se il backup non le contiene, preferenze
   ripristinate con le stesse eccezioni). In più le colonne di ogni riga si
   controllano con `pragma_table_info` prima di costruire l'INSERT: i nomi
   vengono dal file e non devono finire nella query senza controllo.
@@ -466,7 +466,11 @@ lascia semplicemente assenti.
 
 `tessere` (v20, tool Tessere) tiene le tessere salvate sul device (nome,
 `valore`, `tipo`, `note`): solo locale, nessuna sincronizzazione, inclusa nel
-backup JSON (`_backupTables`). Vedi il tool "Tessere" in Decisioni tecniche.
+backup JSON (`_backupTables`). L'import la svuota solo se il backup la
+contiene (`_tenuteSeAssentiNelBackup`, come `campi_servizio`): fino alla
+1.24.0 non la svuotava mai, e le tessere già presenti sul device facevano
+scartare quelle del backup per l'id doppio. Vedi il tool "Tessere" in
+Decisioni tecniche.
 
 Il DB è un singleton (`getDb()` in `database.dart`) aperto all'avvio in `main()`.
 Le migrazioni vivono SOLO nel sistema versionato `_onCreate`/`_onUpgrade`

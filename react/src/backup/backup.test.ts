@@ -65,6 +65,18 @@ describe('importaBackup', () => {
     expect(await db.query('SELECT id FROM turni')).toEqual([])
   })
 
+  it('sostituisce le tessere se il backup le contiene, le tiene se non le contiene', async () => {
+    const db = dbInMemoria()
+    const tessera = (nome: string) => ({ id: 'k1', nome, valore: '123', tipo: 'qr' })
+    await importaBackup(db, JSON.stringify({ version: 2, tessere: [tessera('Vecchia'), { ...tessera('Tolta'), id: 'k2' }] }), preferenzeFinte().pref)
+    // Stesso id già presente: prima la riga del backup veniva scartata.
+    const esito = await importaBackup(db, JSON.stringify({ version: 2, tessere: [tessera('Nuova')] }), preferenzeFinte().pref)
+    expect(esito).not.toContain('scartate')
+    expect(await db.query('SELECT id, nome FROM tessere')).toEqual([{ id: 'k1', nome: 'Nuova' }])
+    await importaBackup(db, JSON.stringify({ version: 2, persone: [] }), preferenzeFinte().pref)
+    expect(await db.query('SELECT id FROM tessere')).toEqual([{ id: 'k1' }])
+  })
+
   it('restituisce il messaggio di errore per un file non valido', async () => {
     expect(await importaBackup(dbInMemoria(), 'non json', preferenzeFinte().pref)).toBe('File non valido (JSON malformato).')
   })
