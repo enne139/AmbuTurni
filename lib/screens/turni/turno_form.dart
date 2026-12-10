@@ -145,6 +145,24 @@ class _TurnoFormState extends State<TurnoForm> {
     super.dispose();
   }
 
+  /// Icona nel campo Ore: calcola le ore dall'orario scritto (es. "18:30 -
+  /// 23:30" → 5h). Solo a richiesta: le ore restano un campo a parte, che si
+  /// può correggere a mano (scelta dell'utente).
+  Widget _pulsanteCalcolaOre() => IconButton(
+        icon: const Icon(Icons.calculate_outlined, size: 20),
+        tooltip: "Calcola dall'orario",
+        onPressed: () {
+          final ore = oreDaOrario(_orarioCtrl.text);
+          if (ore == null) {
+            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                content: Text(
+                    "Scrivi l'orario come 18:30 - 23:30 per calcolare le ore")));
+            return;
+          }
+          setState(() => _oreCtrl.text = formatOre(ore));
+        },
+      );
+
   @override
   Widget build(BuildContext context) {
     if (_loading) return const Scaffold(body: Center(child: CircularProgressIndicator()));
@@ -199,9 +217,10 @@ class _TurnoFormState extends State<TurnoForm> {
                 child: TextFormField(
                   controller: _oreCtrl,
                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     labelText: 'Ore (es. 8h 30m)',
-                    prefixIcon: Icon(Icons.schedule, size: 18),
+                    prefixIcon: const Icon(Icons.schedule, size: 18),
+                    suffixIcon: _pulsanteCalcolaOre(),
                   ),
                   // Senza validator un testo non parsabile diventava
                   // silenziosamente ore = null: il turno si salvava ma le

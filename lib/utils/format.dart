@@ -51,6 +51,29 @@ double? parseOre(String? input) {
   return double.tryParse(s);
 }
 
+/// Durata in ore di un orario come "18:30 - 23:30" (anche "8.30-14:00",
+/// "8 - 14" o col trattino lungo), null se il testo non contiene un
+/// intervallo riconoscibile. Un turno che passa la mezzanotte ("23:30 -
+/// 7:00") finisce il giorno dopo, e inizio uguale alla fine ("8:00 - 8:00")
+/// vale 24 ore, come un H24. Serve all'icona "calcola" del campo Ore: le ore
+/// restano un campo a parte e si calcolano solo quando l'utente lo chiede.
+double? oreDaOrario(String? orario) {
+  if (orario == null) return null;
+  final m = RegExp(r'(\d{1,2})(?:[:.](\d{2}))?\s*[-–]\s*(\d{1,2})(?:[:.](\d{2}))?')
+      .firstMatch(orario);
+  if (m == null) return null;
+  final oraInizio = int.parse(m.group(1)!);
+  final minInizio = int.parse(m.group(2) ?? '0');
+  final oraFine = int.parse(m.group(3)!);
+  final minFine = int.parse(m.group(4) ?? '0');
+  if (oraInizio > 24 || oraFine > 24 || minInizio > 59 || minFine > 59) {
+    return null;
+  }
+  var minuti = (oraFine * 60 + minFine) - (oraInizio * 60 + minInizio);
+  if (minuti <= 0) minuti += 24 * 60;
+  return minuti / 60;
+}
+
 /// Converte una DateTime nella sola data ISO (YYYY-MM-DD), ignorando l'orario.
 /// Formato identico alla colonna `data` di turni/assistenze: usato per
 /// confrontare e raggruppare per giorno (es. vista calendario).

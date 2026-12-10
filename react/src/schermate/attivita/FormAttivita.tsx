@@ -1,4 +1,5 @@
 import AccessTime from '@mui/icons-material/AccessTime'
+import CalculateOutlined from '@mui/icons-material/CalculateOutlined'
 import Check from '@mui/icons-material/Check'
 import ContentCopy from '@mui/icons-material/ContentCopy'
 import Schedule from '@mui/icons-material/Schedule'
@@ -27,7 +28,7 @@ import { useCaricamento, useDati } from '../../dati/DatiContext'
 import { getAssistenzaById, getTurnoById, nuovoId, saveAssistenza, saveTurno } from '../../dati/helpers'
 import { assistenzaVuota, RUOLI, turnoVuoto, type Assistenza, type Turno } from '../../dati/modelli'
 import { coloreDaHex, COLORI } from '../../tema'
-import { formatOre, oggiIso, parseOre } from '../../utils/format'
+import { formatOre, oggiIso, oreDaOrario, parseOre } from '../../utils/format'
 
 // Modulo di turni e assistenze (turno_form.dart, assistenza_form.dart): le
 // assistenze non hanno tipologie. L'associazione è l'unico campo
@@ -87,6 +88,13 @@ function Modulo({ tipo, titolo, iniziale }: { tipo: Tipo; titolo: string; inizia
   const oreLette = parseOre(ore)
   const erroreOre =
     ore.trim() === '' ? null : oreLette === null ? 'Formato non valido (es. 8, 8,5 o 8h 30m)' : oreLette < 0 ? 'Le ore non possono essere negative' : null
+
+  /** Le ore dall'orario scritto, solo a richiesta: restano un campo a parte, correggibile a mano. */
+  function calcolaOre() {
+    const calcolate = oreDaOrario(valori.orario)
+    if (calcolate === null) avvisa("Scrivi l'orario come 18:30 - 23:30 per calcolare le ore")
+    else setOre(formatOre(calcolate))
+  }
 
   async function salva() {
     if (erroreOre) return
@@ -176,6 +184,15 @@ function Modulo({ tipo, titolo, iniziale }: { tipo: Tipo; titolo: string; inizia
                   startAdornment: (
                     <InputAdornment position="start">
                       <Schedule fontSize="small" />
+                    </InputAdornment>
+                  ),
+                  endAdornment: (
+                    <InputAdornment position="end">
+                      <Tooltip title="Calcola dall'orario">
+                        <IconButton size="small" edge="end" onClick={calcolaOre} aria-label="Calcola dall'orario">
+                          <CalculateOutlined fontSize="small" />
+                        </IconButton>
+                      </Tooltip>
                     </InputAdornment>
                   ),
                 },

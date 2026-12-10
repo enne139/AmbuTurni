@@ -2982,7 +2982,9 @@ Actions (`build-android.yml`) usa `flutter build apk`.
   (sezione "Data, ore e orario" del form, prima era su 3 righe sotto
   "Note"), con suggerimento "es. 12:00 - 18:00". Testo libero, nessun
   formato imposto né validazione, e le ore **non** si calcolano
-  dall'orario (scelta dell'utente: restano un campo a parte). I servizi
+  dall'orario (scelta dell'utente: restano un campo a parte; dal
+  2026-12-10 si possono calcolare a richiesta con l'icona nel campo Ore,
+  vedi "Ore calcolate dall'orario"). I servizi
   tengono la loro descrizione in markdown.
   - **Migrazione v14**: le descrizioni già salvate erano tutte orari
     (indicazione dell'utente), quindi passano in `orario` così come sono.
@@ -3334,6 +3336,26 @@ Actions (`build-android.yml`) usa `flutter build apk`.
   - **Verificato**: test Flutter e React sul caso GIO 10 con le celle vere
     e sullo spazio predisposto; parser React sui fogli veri di agosto–
     dicembre: escono esattamente i 5 blocchi, nient'altro cambia.
+
+- **Ore calcolate dall'orario, a richiesta (2026-12-10)**: richiesta
+  esplicita, "un pulsante/icona per calcolare l'orario del turno
+  dall'orario inserito" (letto come: le ore dall'orario). Nel campo Ore di
+  turni e assistenze c'è un'icona `calculate_outlined` /
+  `CalculateOutlined` "Calcola dall'orario": legge l'Orario e scrive le ore
+  nel campo, che resta modificabile. Niente calcolo automatico: la scelta
+  del 2026-11-12 (le ore sono un campo a parte) resta.
+  - `oreDaOrario` in `lib/utils/format.dart` e `react/src/utils/format.ts`:
+    primo intervallo del testo, ":" o "." tra ore e minuti, minuti
+    facoltativi ("8 - 14"), trattino lungo ammesso. Fine prima dell'inizio
+    = giorno dopo ("23:30 - 7:00" = 7h 30m), inizio uguale alla fine = 24
+    ore (un H24). Ore oltre 24 o minuti oltre 59: nessun risultato. Senza
+    un intervallo riconoscibile l'icona avvisa "Scrivi l'orario come 18:30
+    - 23:30 per calcolare le ore" e non tocca il campo.
+  - In Flutter l'icona è nei due form (`turno_form.dart`,
+    `assistenza_form.dart`), in React nel `FormAttivita.tsx` unico.
+  - **Verificato**: `test/utils/format_test.dart` (nuovo) e
+    `react/src/utils/format.test.ts`: formati del foglio, mezzanotte, 24
+    ore, testi non validi.
 
 ---
 

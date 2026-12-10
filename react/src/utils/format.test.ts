@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatData, formatOre } from './format'
+import { formatData, formatOre, oreDaOrario } from './format'
 
 describe('formatData', () => {
   it('scrive GG/MM/AAAA e lascia com’è ciò che non è una data', () => {
@@ -16,5 +16,27 @@ describe('formatOre', () => {
     expect(formatOre(0.25)).toBe('0h 15m')
     expect(formatOre(7.999)).toBe('8h')
     expect(formatOre(null)).toBe('—')
+  })
+})
+
+describe('oreDaOrario', () => {
+  it('durata dall\'orario, anche coi formati del foglio', () => {
+    expect(oreDaOrario('18:30 - 23:30')).toBe(5)
+    expect(oreDaOrario('8.30-14:00')).toBe(5.5)
+    expect(oreDaOrario('8 - 14')).toBe(6)
+    expect(oreDaOrario('11:15 – 16:00')).toBe(4.75)
+  })
+  it('a cavallo di mezzanotte il giorno dopo; inizio uguale alla fine vale 24 ore', () => {
+    expect(oreDaOrario('23:30 - 7:00')).toBe(7.5)
+    expect(oreDaOrario('20:00 - 06:00')).toBe(10)
+    expect(oreDaOrario('17:00-0:00')).toBe(7)
+    expect(oreDaOrario('8:00 - 8:00')).toBe(24)
+  })
+  it('null senza un intervallo riconoscibile', () => {
+    expect(oreDaOrario('')).toBeNull()
+    expect(oreDaOrario(null)).toBeNull()
+    expect(oreDaOrario('mattina')).toBeNull()
+    expect(oreDaOrario('25:00 - 26:00')).toBeNull()
+    expect(oreDaOrario('8:75 - 9:00')).toBeNull()
   })
 })

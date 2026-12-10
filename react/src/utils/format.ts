@@ -40,6 +40,25 @@ export function parseOre(testo: string | null | undefined): number | null {
   return Number(s)
 }
 
+/**
+ * Durata in ore di un orario come "18:30 - 23:30" (anche "8.30-14:00",
+ * "8 - 14" o col trattino lungo), null se il testo non contiene un
+ * intervallo riconoscibile. Un turno che passa la mezzanotte ("23:30 -
+ * 7:00") finisce il giorno dopo, e inizio uguale alla fine ("8:00 - 8:00")
+ * vale 24 ore, come un H24. Serve all'icona "calcola" del campo Ore: le ore
+ * restano un campo a parte e si calcolano solo quando l'utente lo chiede.
+ */
+export function oreDaOrario(orario: string | null | undefined): number | null {
+  if (!orario) return null
+  const m = /(\d{1,2})(?:[:.](\d{2}))?\s*[-–]\s*(\d{1,2})(?:[:.](\d{2}))?/.exec(orario)
+  if (!m) return null
+  const [oraInizio, minInizio, oraFine, minFine] = [m[1], m[2], m[3], m[4]].map((v) => Number(v ?? 0))
+  if (oraInizio > 24 || oraFine > 24 || minInizio > 59 || minFine > 59) return null
+  let minuti = oraFine * 60 + minFine - (oraInizio * 60 + minInizio)
+  if (minuti <= 0) minuti += 24 * 60
+  return minuti / 60
+}
+
 /** Data locale in "AAAA-MM-GG", lo stesso formato della colonna `data`. */
 export function dataIso(d: Date): string {
   const due = (n: number) => String(n).padStart(2, '0')
