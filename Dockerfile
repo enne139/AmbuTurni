@@ -35,6 +35,9 @@ WORKDIR /app/react
 COPY react/package.json react/package-lock.json ./
 RUN npm ci
 COPY react/. .
+# La versione dell'app React è quella di pubspec.yaml (vite.config.ts la
+# legge da ../pubspec.yaml): una sola versione per Flutter e React.
+COPY pubspec.yaml /app/pubspec.yaml
 RUN npm run build
 
 # Stage 4: nginx (file statici Flutter + reverse proxy) e il binario del

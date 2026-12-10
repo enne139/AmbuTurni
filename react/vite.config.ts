@@ -4,7 +4,12 @@ import { readFileSync } from 'node:fs'
 import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
-const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string }
+// Una sola versione per Flutter e React: quella di pubspec.yaml, l'unica che
+// il processo di release alza (regola 9 del CLAUDE.md). react/package.json
+// non conta: era rimasto a 0.1.0 mentre le release andavano avanti.
+// Nell'immagine Docker lo stage di React copia anche pubspec.yaml.
+const versione = /^version:\s*(\S+)/m.exec(readFileSync(new URL('../pubspec.yaml', import.meta.url), 'utf8'))?.[1]
+if (!versione) throw new Error('Versione non trovata in pubspec.yaml')
 
 // Indirizzo da cui si serve l'app. Nell'immagine Docker la versione React sta
 // sotto /v2/, accanto a quella Flutter che resta alla radice. Per l'APK
@@ -14,7 +19,7 @@ const BASE = '/v2/'
 export default defineConfig({
   base: BASE,
   define: {
-    __VERSIONE_APP__: JSON.stringify(pkg.version),
+    __VERSIONE_APP__: JSON.stringify(versione),
   },
   plugins: [
     react(),

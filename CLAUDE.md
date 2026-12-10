@@ -51,7 +51,8 @@
    telefono reale via adb — il bug del PRAGMA WAL era invisibile su Windows/desktop
    e si manifestava solo su Android reale.
 9. **Processo di release:** bump della versione in `pubspec.yaml` (`X.Y.Z+N`,
-   incrementando entrambe le parti), commit su `main`, poi tag `vX.Y.Z`: il push
+   incrementando entrambe le parti; vale anche per la versione React, che
+   la legge da lì), commit su `main`, poi tag `vX.Y.Z`: il push
    del tag fa pubblicare al workflow GitHub Actions l'APK come artifact e
    come Release GitHub, e pubblica anche l'immagine Docker della versione
    web (build-web.yml) su `ghcr.io` con un tag pari alla versione — il
@@ -315,7 +316,12 @@ pubblicata e le release continuano come prima.
 
 **Stack:** Vite + React + TypeScript, MUI (stessi colori di `theme.dart`),
 react-router, `@sqlite.org/sqlite-wasm`, `vite-plugin-pwa` (Workbox),
-Vitest. Versione dell'app in `react/package.json`.
+Vitest. Versione dell'app: una sola per Flutter e React, quella di
+`pubspec.yaml`, che `vite.config.ts` legge e passa all'app come
+`__VERSIONE_APP__` (Impostazioni mostra "AmbuTurni v1.25.0+46 (React)",
+come Flutter). `react/package.json` resta a 0.1.0 e non conta: prima la
+versione veniva da lì, e nessuna release la alzava (2026-12-10).
+Nell'immagine Docker lo stage di React copia anche `pubspec.yaml`.
 
 ```
 react/
