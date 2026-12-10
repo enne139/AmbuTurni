@@ -72,7 +72,7 @@ void main() {
       expect(autista.titolare, 'Rossi');
       expect(autista.sostituti, 'Verdi');
       expect(autista.buco, isFalse);
-      expect(autista.fascia, FasciaPiano.mattina);
+      expect(autista.descrizione, 'MATTINA');
       expect(autista.macro, 'H24');
 
       final cs = slots.firstWhere((s) => s.ruolo == RuoloPiano.cs);
@@ -95,27 +95,54 @@ void main() {
       expect(autista.sostituti, 'Verdi');
     });
 
-    test('fascia dalla descrizione (solo colonna A della seconda riga)', () {
+    test('turno com\'è scritto nella seconda riga (solo colonna A)', () {
       final excel = base('LUN 1');
       scrivi(excel, 'LUN 1', 'A6', 'H12');
       scrivi(excel, 'LUN 1', 'A7', 'TURNO POMERIGGIO');
       scrivi(excel, 'LUN 1', 'B7', 'Cs'); // etichetta di riga, ignorata
       scrivi(excel, 'LUN 1', 'C6', 'Rossi');
       final slots = parsa(excel).delGiorno(1);
-      expect(slots.first.fascia, FasciaPiano.pomeriggio);
+      expect(slots.first.descrizione, 'TURNO POMERIGGIO');
       expect(slots.first.macro, 'H12');
     });
 
-    test('default: mattina su scheda DIURNO, sera altrimenti', () {
+    test('senza turno nel foglio nessun default, nemmeno con DIURNO', () {
+      // Prima valeva mattina sulla scheda DIURNO e sera altrimenti: una
+      // fascia inventata, che il foglio non diceva.
       final diurno = base('LUN DIURNO 1');
       scrivi(diurno, 'LUN DIURNO 1', 'A6', 'H24');
       scrivi(diurno, 'LUN DIURNO 1', 'C6', 'Rossi');
-      expect(parsa(diurno).delGiorno(1).first.fascia, FasciaPiano.mattina);
+      expect(parsa(diurno).delGiorno(1).first.descrizione, isEmpty);
 
       final notturno = base('LUN 1');
       scrivi(notturno, 'LUN 1', 'A6', 'H24');
       scrivi(notturno, 'LUN 1', 'C6', 'Rossi');
-      expect(parsa(notturno).delGiorno(1).first.fascia, FasciaPiano.sera);
+      expect(parsa(notturno).delGiorno(1).first.descrizione, isEmpty);
+    });
+
+    test('H24 "CVB" del foglio di dicembre: descrizione e orario del foglio, non sera', () {
+      // Caso vero (MER 9, dicembre 2026): un terzo H24 sotto SERA e NOTTE,
+      // con "CVB " in colonna A al posto della fascia. Prima compariva come
+      // "H24 · Sera".
+      final excel = base('MER 9', dataB2: '01/12/2026');
+      for (final (cella, valore) in [
+        ('A16', 'H24'), ('B16', 'AUT'), ('C16', 'TOBLINI SEL'), ('I16', 'AUTO 72'),
+        ('A17', 'CVB '), ('B17', 'CAP'), ('C17', 'BRUNDU VAL'),
+        ('A18', '20:00 - 06:00'), ('B18', 'SOC'), ('C18', 'TANDI SIM'),
+        ('A19', '10'), ('B19', 'ALL'),
+      ]) {
+        scrivi(excel, 'MER 9', cella, valore);
+      }
+      final piano = parsa(excel);
+      final slots = piano.delGiorno(9);
+      expect(slots, hasLength(4));
+      expect(slots.every((s) => s.descrizione == 'CVB'), isTrue);
+      // Nessuna fascia preimpostata, nemmeno nella cache.
+      expect(slots.first.toMap().containsKey('fascia'), isFalse);
+      expect(slots.first.orario, '20:00 - 06:00');
+      final (inizio, fine) = piano.intervalloEvento(slots.first)!;
+      expect(inizio, DateTime(2026, 12, 9, 20, 0));
+      expect(fine, DateTime(2026, 12, 10, 6, 0));
     });
 
     test('schede diurna e notturna dello stesso giorno: blocchi distinti', () {
@@ -131,13 +158,13 @@ void main() {
       final slots = parsa(excel).delGiorno(1);
       expect(slots, hasLength(8));
       expect(slots.map((s) => s.blocco).toSet(), hasLength(2));
-      // Gli slot dello stesso blocco devono condividere la fascia: se i
-      // blocchi collidessero, mattina (diurna) e sera (notturna) si mischierebbero.
-      final perBlocco = <int, Set<FasciaPiano>>{};
-      for (final s in slots) {
-        perBlocco.putIfAbsent(s.blocco, () => {}).add(s.fascia);
-      }
-      expect(perBlocco.values.every((fasce) => fasce.length == 1), isTrue);
+      // Ogni blocco ha il suo equipaggio: se i blocchi collidessero, Rossi
+      // (diurna) e Neri (notturna) finirebbero nello stesso.
+      final autisti = {
+        for (final s in slots.where((s) => s.ruolo == RuoloPiano.autista))
+          s.blocco: s.titolare,
+      };
+      expect(autisti.values.toSet(), {'Rossi', 'Neri'});
     });
 
     test('due blocchi nello stesso giorno restano equipaggi distinti', () {
@@ -152,7 +179,7 @@ void main() {
       final slots = parsa(excel).delGiorno(1);
       expect(slots, hasLength(8));
       expect(slots.map((s) => s.blocco).toSet(), {1, 2});
-      final notte = slots.where((s) => s.fascia == FasciaPiano.notte);
+      final notte = slots.where((s) => s.descrizione == 'NOTTE');
       expect(notte, hasLength(4));
     });
   });
@@ -289,9 +316,11 @@ void main() {
   });
 
   group('Centralino', () {
-    test('scheda diurna: slot mattina e pomeriggio su due righe', () {
+    test('MATTINA e POMERIGGIO in colonna B: due slot su due righe', () {
       final excel = base('LUN DIURNO 1');
       scrivi(excel, 'LUN DIURNO 1', 'A6', 'CENTRALINO');
+      scrivi(excel, 'LUN DIURNO 1', 'B6', 'MATTINA');
+      scrivi(excel, 'LUN DIURNO 1', 'B7', 'POMERIGGIO');
       scrivi(excel, 'LUN DIURNO 1', 'C6', 'Neri');
       // Riga 7 (pomeriggio) vuota -> buco.
 
@@ -300,26 +329,49 @@ void main() {
       expect(slots.every((s) => s.ruolo == RuoloPiano.centralino), isTrue);
       expect(slots.every((s) => s.macro == 'H24'), isTrue);
 
-      final mattina = slots.firstWhere((s) => s.fascia == FasciaPiano.mattina);
+      final mattina = slots.firstWhere((s) => s.descrizione == 'MATTINA');
       expect(mattina.titolare, 'Neri');
-      final pomeriggio = slots.firstWhere((s) => s.fascia == FasciaPiano.pomeriggio);
+      final pomeriggio = slots.firstWhere((s) => s.descrizione == 'POMERIGGIO');
       expect(pomeriggio.buco, isTrue);
     });
 
-    test('scheda notturna: un solo slot di sera', () {
+    test('SERA e poi ALL in colonna B: un solo slot di sera', () {
       final excel = base('LUN 1');
       scrivi(excel, 'LUN 1', 'A6', 'CENTRALINO');
+      scrivi(excel, 'LUN 1', 'B6', 'SERA');
+      scrivi(excel, 'LUN 1', 'B7', 'ALL');
+      scrivi(excel, 'LUN 1', 'B8', 'ALL');
       final slots = parsa(excel).delGiorno(1);
       expect(slots, hasLength(1));
-      expect(slots.single.fascia, FasciaPiano.sera);
+      expect(slots.single.descrizione, 'SERA');
       expect(slots.single.buco, isTrue);
+    });
+
+    test('il turno viene dalla colonna B, non da DIURNO nel nome', () {
+      // Un turno che la scheda non farebbe pensare: NOTTE su una diurna.
+      final excel = base('LUN DIURNO 1');
+      scrivi(excel, 'LUN DIURNO 1', 'A6', 'CENTRALINO');
+      scrivi(excel, 'LUN DIURNO 1', 'B6', 'NOTTE');
+      final slots = parsa(excel).delGiorno(1);
+      expect(slots.map((s) => s.descrizione), ['NOTTE']);
+    });
+
+    test('niente in colonna B: un solo slot, senza descrizione', () {
+      final excel = base('LUN DIURNO 1');
+      scrivi(excel, 'LUN DIURNO 1', 'A6', 'CENTRALINO');
+      scrivi(excel, 'LUN DIURNO 1', 'C6', 'Neri');
+      scrivi(excel, 'LUN DIURNO 1', 'C7', 'Bianchi'); // riga senza turno: non è uno slot
+      final slots = parsa(excel).delGiorno(1);
+      expect(slots, hasLength(1));
+      expect(slots.single.descrizione, isEmpty);
+      expect(slots.single.titolare, 'Neri');
     });
 
     test('colonna B della riga orario ignorata anche per il centralino', () {
       final excel = base('LUN 1');
       scrivi(excel, 'LUN 1', 'A6', 'CENTRALINO');
       scrivi(excel, 'LUN 1', 'A7', '20:00 - 8:00');
-      scrivi(excel, 'LUN 1', 'B7', 'Centralino'); // etichetta di riga, non l'orario
+      scrivi(excel, 'LUN 1', 'B7', 'ALL'); // etichetta di ruolo, non l'orario
       final slots = parsa(excel).delGiorno(1);
       expect(slots, hasLength(1));
       expect(slots.single.orario, '20:00 - 8:00');
@@ -355,8 +407,6 @@ void main() {
 
       final slots = parsa(excel).delGiorno(1);
       expect(slots.map((s) => s.descrizione).toSet(), {'Partita Calcio pomeriggio'});
-      // La stessa cella continua a dare la fascia.
-      expect(slots.first.fascia, FasciaPiano.pomeriggio);
       // E sopravvive al roundtrip della cache.
       expect(SlotPiano.fromMap(slots.first.toMap()).descrizione,
           'Partita Calcio pomeriggio');
@@ -385,7 +435,7 @@ void main() {
       final slots = parsa(excel).delGiorno(1);
       expect(slots, hasLength(4));
       expect(slots.first.macro, 'H12');
-      expect(slots.first.fascia, FasciaPiano.sera);
+      expect(slots.first.descrizione, 'SERA');
       expect(slots.first.titolare, 'Blu');
     });
 
@@ -501,14 +551,16 @@ void main() {
     test('centralino diurno: i due intervalli separati da "/" divisi tra gli slot', () {
       final excel = base('LUN DIURNO 1');
       scrivi(excel, 'LUN DIURNO 1', 'A6', 'CENTRALINO');
+      scrivi(excel, 'LUN DIURNO 1', 'B6', 'MATTINA');
+      scrivi(excel, 'LUN DIURNO 1', 'B7', 'POMERIGGIO');
       scrivi(excel, 'LUN DIURNO 1', 'A7', '8:30 - 13:30/13:30 - 18:30');
       scrivi(excel, 'LUN DIURNO 1', 'A8', '5,0'); // monte ore: ignorato
       scrivi(excel, 'LUN DIURNO 1', 'C6', 'Neri');
 
       final piano = parsa(excel);
       final slots = piano.delGiorno(1);
-      final mattina = slots.firstWhere((s) => s.fascia == FasciaPiano.mattina);
-      final pomeriggio = slots.firstWhere((s) => s.fascia == FasciaPiano.pomeriggio);
+      final mattina = slots.firstWhere((s) => s.descrizione == 'MATTINA');
+      final pomeriggio = slots.firstWhere((s) => s.descrizione == 'POMERIGGIO');
       expect(mattina.orario, '8:30 - 13:30');
       expect(pomeriggio.orario, '13:30 - 18:30');
 
@@ -557,7 +609,7 @@ void main() {
     test('orario con valori fuori scala non riconosciuto', () {
       const slot = SlotPiano(
           giorno: 1, blocco: 1, macro: 'H24', ruolo: RuoloPiano.autista,
-          fascia: FasciaPiano.sera, titolare: 'Rossi', sostituti: '',
+          titolare: 'Rossi', sostituti: '',
           orario: '25:00 - 99:99');
       expect(slot.orarioParsed, isNull);
     });
@@ -659,6 +711,8 @@ void main() {
     test('centralino diurno: nota per ciascuno dei due slot', () {
       final excel = base('LUN DIURNO 1');
       scrivi(excel, 'LUN DIURNO 1', 'A6', 'CENTRALINO');
+      scrivi(excel, 'LUN DIURNO 1', 'B6', 'MATTINA');
+      scrivi(excel, 'LUN DIURNO 1', 'B7', 'POMERIGGIO');
       scrivi(excel, 'LUN DIURNO 1', 'I6', 'Nota mattina');
       scrivi(excel, 'LUN DIURNO 1', 'I7', 'Nota pomeriggio');
 
@@ -811,7 +865,7 @@ void main() {
       expect(sera, hasLength(4));
       for (final s in sera) {
         expect(s.macro, 'H24');
-        expect(s.fascia, FasciaPiano.sera);
+        expect(s.descrizione, 'SERA');
         expect(s.orario, '18:30 - 23:30');
       }
       expect(sera.firstWhere((s) => s.ruolo == RuoloPiano.autista).titolare,
@@ -823,7 +877,7 @@ void main() {
       expect(notte, hasLength(4));
       for (final s in notte) {
         expect(s.macro, 'H24');
-        expect(s.fascia, FasciaPiano.notte);
+        expect(s.descrizione, 'NOTTE');
         expect(s.orario, '23:30 - 6:00');
       }
       final autistaNotte =
@@ -837,7 +891,7 @@ void main() {
       final centralino = slots.where((s) => s.blocco == 3).toList();
       expect(centralino, hasLength(1));
       expect(centralino.single.ruolo, RuoloPiano.centralino);
-      expect(centralino.single.fascia, FasciaPiano.sera);
+      expect(centralino.single.descrizione, 'SERA');
       expect(centralino.single.orario, '18:30 - 23:30');
       expect(centralino.single.titolare, 'LANDRIANI SER');
     });

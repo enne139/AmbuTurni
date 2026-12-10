@@ -29,31 +29,63 @@ import '../../utils/theme.dart';
 // scoperto per scelta: senza filtro ogni giorno avrebbe un pallino e i
 // pallini non direbbero nulla) e ultima ricerca volontario (segnalini).
 
-// Colori delle fasce, ripresi dalla legenda del tool HTML originale
+/// Parola del foglio che dà colore e posto in sequenza a un turno. Il
+/// parser non ha fasce (tiene solo il testo del foglio): è la schermata che
+/// riconosce SERA, NOTTE... per colorare. Il testo mostrato resta quello
+/// del foglio.
+enum _Parola { mattina, pomeriggio, sera, notte }
+
+/// La parola scritta nel foglio per il turno, null se non è una delle
+/// quattro (es. "CVB"). Basta l'inizio: nei fogli compaiono "MATT",
+/// "POMERIGGIO ", "TURNO POMERIGGIO"...
+_Parola? _parola(SlotPiano s) {
+  final t = s.descrizione.toUpperCase();
+  if (t.contains('MATT')) return _Parola.mattina;
+  if (t.contains('POM')) return _Parola.pomeriggio;
+  if (t.contains('SER')) return _Parola.sera;
+  if (t.contains('NOT')) return _Parola.notte;
+  return null;
+}
+
+// Colori delle parole, ripresi dalla legenda del tool HTML originale
 // (mattina giallo, pomeriggio arancio, sera verde, notte blu) ma saturati
 // per il tema scuro; violetto per assistenze/gettoni come nell'originale.
-const _coloriFascia = {
-  FasciaPiano.mattina: Color(0xFFFFEB3B),
-  FasciaPiano.pomeriggio: Color(0xFFFF9800),
-  FasciaPiano.sera: Color(0xFF4CAF50),
-  FasciaPiano.notte: Color(0xFF2196F3),
+const _coloriParola = {
+  _Parola.mattina: Color(0xFFFFEB3B),
+  _Parola.pomeriggio: Color(0xFFFF9800),
+  _Parola.sera: Color(0xFF4CAF50),
+  _Parola.notte: Color(0xFF2196F3),
 };
+// Grigio per i turni con un'altra parola nel foglio (es. "CVB"): un colore
+// di sera o notte direbbe il falso.
+const _coloreAltro = Color(0xFF9E9E9E);
 const _coloreAssistenza = Color(0xFFBA68C8);
 // Segnalino "nome cercato" sul calendario: ciano, l'unico colore che non
 // collide né coi pallini delle fasce né col kPrimary di selezione/oggi.
 const _coloreNomeCercato = Color(0xFF26C6DA);
 
-Color _colorePerSlot(SlotPiano s) =>
-    s.assistenza ? _coloreAssistenza : _coloriFascia[s.fascia]!;
+Color _colorePerSlot(SlotPiano s) => s.assistenza
+    ? _coloreAssistenza
+    : (_coloriParola[_parola(s)] ?? _coloreAltro);
+
+/// "H24 · SERA", "H24 · CVB": il testo com'è scritto nel foglio, o solo
+/// "H24" se il foglio non scrive niente.
+String _conFascia(String prefisso, SlotPiano s) =>
+    s.descrizione.isEmpty ? prefisso : '$prefisso · ${s.descrizione}';
 
 /// Descrizione compatta di uno slot (usata nei risultati di ricerca):
 /// stessa forma dei titoli delle card del dettaglio giorno.
 String _titoloSlot(SlotPiano s) {
-  if (s.ruolo == RuoloPiano.centralino) return 'Centralino · ${s.fascia.etichetta}';
+  if (s.ruolo == RuoloPiano.centralino) return _conFascia('Centralino', s);
   if (s.macro == 'ASSISTENZA') return 'Assistenza';
   if (s.macro == 'GETTONE') return 'Gettone';
-  return '${s.macro} · ${s.fascia.etichetta}';
+  return _conFascia(s.macro, s);
 }
+
+/// Etichetta di riga di uno slot del centralino: il turno scritto in
+/// colonna B ("MATTINA"), o "Centralino" se il foglio non ne scrive uno.
+String _etichettaCentralino(SlotPiano s) =>
+    s.descrizione.isEmpty ? 'Centralino' : s.descrizione;
 
 /// Una voce del menù ⋮ dell'AppBar del piano: icona ed etichetta insieme,
 /// così ogni voce del menù si disegna allo stesso modo.
@@ -829,6 +861,21 @@ class _PianoTurniScreenState extends State<PianoTurniScreen>
     );
   }
 
+  /// Il mese ha almeno un turno grigio, cioè senza mattina/pomeriggio/
+  /// sera/notte nel foglio (assistenze e gettoni esclusi: hanno già il loro
+  /// colore).
+  bool _haTurniSenzaFascia() {
+    final piano = _piano;
+    if (piano == null) return false;
+    for (var g = 1; g <= piano.giorniNelMese; g++) {
+      if (piano.delGiorno(g).any(
+          (s) => !s.assistenza && _parola(s) == null)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   Widget _legenda() {
     Widget voce(Color colore, String testo) => Row(
           mainAxisSize: MainAxisSize.min,
@@ -847,10 +894,13 @@ class _PianoTurniScreenState extends State<PianoTurniScreen>
       child: Wrap(
         spacing: 10,
         children: [
-          voce(_coloriFascia[FasciaPiano.mattina]!, 'Mattina'),
-          voce(_coloriFascia[FasciaPiano.pomeriggio]!, 'Pomeriggio'),
-          voce(_coloriFascia[FasciaPiano.sera]!, 'Sera'),
-          voce(_coloriFascia[FasciaPiano.notte]!, 'Notte'),
+          voce(_coloriParola[_Parola.mattina]!, 'Mattina'),
+          voce(_coloriParola[_Parola.pomeriggio]!, 'Pomeriggio'),
+          voce(_coloriParola[_Parola.sera]!, 'Sera'),
+          voce(_coloriParola[_Parola.notte]!, 'Notte'),
+          // Il grigio solo nei mesi che hanno turni senza fascia nel foglio:
+          // negli altri sarebbe una voce che non corrisponde a nulla.
+          if (_haTurniSenzaFascia()) voce(_coloreAltro, 'Altro'),
           voce(_coloreAssistenza, 'Assist./Gettone'),
           // Voce col nome cercato: dice a colpo d'occhio di chi sono i
           // segnalini persona (che possono restare da una sessione passata).
@@ -1030,8 +1080,8 @@ class _PianoTurniScreenState extends State<PianoTurniScreen>
         final perPriorita =
             _prioritaBlocco(a.$2).compareTo(_prioritaBlocco(b.$2));
         if (perPriorita != 0) return perPriorita;
-        final perFascia = a.$2.first.fascia.index.compareTo(b.$2.first.fascia.index);
-        return perFascia != 0 ? perFascia : a.$1.compareTo(b.$1);
+        final perParola = _indiceParola(a.$2.first).compareTo(_indiceParola(b.$2.first));
+        return perParola != 0 ? perParola : a.$1.compareTo(b.$1);
       });
 
     return ListView(
@@ -1040,33 +1090,41 @@ class _PianoTurniScreenState extends State<PianoTurniScreen>
     );
   }
 
+  /// Posizione della parola nell'ordine mattina, pomeriggio, sera, notte;
+  /// un'altra parola (o nessuna) va in fondo.
+  static int _indiceParola(SlotPiano s) =>
+      _parola(s)?.index ?? _Parola.values.length;
+
   /// Posizione della card nella sequenza voluta dall'utente; 11 = "altro",
-  /// che poi si ordina per fascia.
+  /// che poi si ordina per parola.
   int _prioritaBlocco(List<SlotPiano> gruppo) {
     final primo = gruppo.first;
     if (primo.ruolo == RuoloPiano.centralino) {
       // Il blocco diurno del centralino ha gli slot mattina/pomeriggio,
       // quello notturno solo la sera.
       final diGiorno = gruppo.any((s) =>
-          s.fascia == FasciaPiano.mattina || s.fascia == FasciaPiano.pomeriggio);
+          _parola(s) == _Parola.mattina || _parola(s) == _Parola.pomeriggio);
       return diGiorno ? 2 : 7;
     }
     switch (primo.macro) {
       case 'H24':
-        return switch (primo.fascia) {
-          FasciaPiano.mattina => 0,
-          FasciaPiano.pomeriggio => 1,
-          FasciaPiano.sera => 5,
-          FasciaPiano.notte => 6,
+        return switch (_parola(primo)) {
+          _Parola.mattina => 0,
+          _Parola.pomeriggio => 1,
+          _Parola.sera => 5,
+          _Parola.notte => 6,
+          // Un'altra parola nel foglio (es. "CVB"): dopo la notte, perché a
+          // parità di priorità l'ordine per parola la mette in fondo.
+          null => 6,
         };
       case 'H12':
-        return switch (primo.fascia) {
-          FasciaPiano.mattina => 3,
-          FasciaPiano.pomeriggio => 4,
+        return switch (_parola(primo)) {
+          _Parola.mattina => 3,
+          _Parola.pomeriggio => 4,
           // Non nell'elenco richiesto: un H12 serale/notturno resta comunque
           // un equipaggio di emergenza, quindi subito dopo il centralino
           // serale e prima di assistenze/gettoni.
-          FasciaPiano.sera || FasciaPiano.notte => 8,
+          _Parola.sera || _Parola.notte || null => 8,
         };
       case 'ASSISTENZA':
         return 9;
@@ -1081,20 +1139,21 @@ class _PianoTurniScreenState extends State<PianoTurniScreen>
     if (primo.ruolo == RuoloPiano.centralino) return 'Centralino';
     if (primo.macro == 'ASSISTENZA') return 'Assistenza';
     if (primo.macro == 'GETTONE') return 'Gettone';
-    return '${primo.macro} · ${primo.fascia.etichetta}';
+    return _conFascia(primo.macro, primo);
   }
 
-  /// Etichetta tra parentesi nel titolo dell'evento: la fascia per i turni
-  /// ordinari (H12/H24), "centralino"/"gettone"/"assistenza" per i rispettivi
-  /// blocchi, "altro" come fallback — formato richiesto dall'utente:
-  /// "CVS (sera)". Il centralino va controllato prima della macro: il parser
-  /// gli assegna macro H24, e senza il check finirebbe etichettato per fascia.
+  /// Etichetta tra parentesi nel titolo dell'evento: per i turni ordinari
+  /// (H12/H24) il turno com'è scritto nel foglio ("CVS (SERA)",
+  /// "CVS (CVB)"), "centralino"/"gettone"/"assistenza" per i rispettivi
+  /// blocchi, "altro" come fallback. Il centralino va controllato prima
+  /// della macro: il parser gli assegna macro H24, e senza il check finirebbe
+  /// etichettato col turno.
   static String _etichettaEvento(SlotPiano primo) {
     if (primo.ruolo == RuoloPiano.centralino) return 'centralino';
     if (primo.macro == 'GETTONE') return 'gettone';
     if (primo.macro == 'ASSISTENZA') return 'assistenza';
     if (primo.macro == 'H12' || primo.macro == 'H24') {
-      return primo.fascia.etichetta.toLowerCase();
+      return primo.descrizione.isEmpty ? 'altro' : primo.descrizione;
     }
     return 'altro';
   }
@@ -1136,7 +1195,11 @@ class _PianoTurniScreenState extends State<PianoTurniScreen>
     // comparirebbe anche quando il browser non ha fatto nulla.
     try {
       final ics = generaIcs([EventoCalendario(titolo, inizio, fine)]);
-      final nomeFile = 'cvs_${dateToIso(inizio)}_${_etichettaEvento(gruppo.first)}.ics';
+      // L'etichetta può venire dal foglio ("CVB", ma anche testo con spazi
+      // o "/"): nel nome del file solo lettere, cifre, "_" e "-".
+      final etichettaFile = _etichettaEvento(gruppo.first)
+          .replaceAll(RegExp(r'[^A-Za-z0-9_-]+'), '_');
+      final nomeFile = 'cvs_${dateToIso(inizio)}_$etichettaFile.ics';
       final path = await salvaCalendarioPiattaforma(
           ics, nomeFile, 'Evento calendario AmbuTurni',
           backendUrl: await _backendUrl());
@@ -1401,7 +1464,7 @@ class _PianoTurniScreenState extends State<PianoTurniScreen>
               for (final s in conNota)
                 TableRow(children: [
                   cella(Text(
-                      s.ruolo == RuoloPiano.centralino ? s.fascia.etichetta : s.ruolo.etichetta,
+                      s.ruolo == RuoloPiano.centralino ? _etichettaCentralino(s) : s.ruolo.etichetta,
                       style: TextStyle(color: coloreTesto(ctx, 0.7), fontSize: 13))),
                   cella(Text(inServizio(s), style: const TextStyle(fontSize: 13))),
                   cella(Text(s.note, style: const TextStyle(fontSize: 13))),
@@ -1439,10 +1502,11 @@ class _PianoTurniScreenState extends State<PianoTurniScreen>
   }
 
   Widget _rigaSlot(SlotPiano slot, {bool calendarioInRiga = false}) {
-    // Etichetta: per il centralino la fascia distingue gli slot del blocco
-    // (mattina/pomeriggio), per gli altri blocchi la fascia è nel titolo.
+    // Etichetta: per il centralino il turno scritto in colonna B distingue
+    // gli slot del blocco (MATTINA/POMERIGGIO), per gli altri blocchi il
+    // turno è nel titolo.
     final etichetta = slot.ruolo == RuoloPiano.centralino
-        ? slot.fascia.etichetta
+        ? _etichettaCentralino(slot)
         : slot.ruolo.etichetta;
     final escluso = _ruoliEsclusi.contains(slot.ruolo);
 

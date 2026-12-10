@@ -6,23 +6,29 @@
 // Struttura attesa del foglio (una scheda per giorno):
 // - schede "LUN 1", "MAR 2", ... eventualmente "GIO DIURNO 5": contano il
 //   prefisso col giorno della settimana e il numero finale (giorno del mese);
-//   "DIURNO" nel nome cambia i default di fascia e gli slot del centralino.
+//   "DIURNO" nel nome non cambia nulla nella lettura: il centralino si legge
+//   dalle celle, non si deduce dal nome della scheda.
 // - B2 della prima scheda: data di inizio mese (determina mese/anno).
 // - Dalla riga 6 in giù, blocchi riconosciuti dalla colonna A:
 //   * H12/H24/ASSISTENZA/GETTONE: 4 righe di ruoli (Autista, Cs, Terzo,
 //     Quarto, a partire dalla riga del titolo), seguite da zero o più righe
 //     "SOC/ALL" o "ALL" in colonna B = possibili persone in più, che non contano mai
-//     come buco (i buchi si contano solo sui 4 ruoli); la fascia oraria è nel testo
-//     in colonna A della seconda riga (MATT/POM/SER/NOT), default mattina se
-//     scheda diurna altrimenti sera. Un blocco ASSISTENZA/GETTONE senza
-//     descrizione né nomi è un template inutilizzato e viene ignorato.
-//   * CENTRALINO: 2 slot (mattina+pomeriggio) se diurno, 1 (sera) altrimenti;
-//     l'orario è nella riga sotto il titolo (diurno: i due intervalli
-//     mattina/pomeriggio separati da "/", es. "8:30 - 13:30/13:30 - 18:30").
+//     come buco (i buchi si contano solo sui 4 ruoli). In colonna A la seconda
+//     riga dice cos'è il turno ("SERA", "NOTTE", "CVB", il nome
+//     dell'assistenza) e la terza l'orario: il parser li tiene come testo,
+//     senza fasce preimpostate e senza default ([SlotPiano.descrizione]).
+//     Un blocco ASSISTENZA/GETTONE senza descrizione né nomi è un template
+//     inutilizzato e viene ignorato.
+//   * CENTRALINO: in colonna B la prima riga dice il turno ("MATTINA",
+//     "SERA"); la seconda riga è un secondo turno se in colonna B ha un
+//     testo che non è un ruolo ("POMERIGGIO" sì, "ALL" no). L'orario è
+//     nella riga sotto il titolo (con due turni i due intervalli separati
+//     da "/", es. "8:30 - 13:30/13:30 - 18:30").
 //   * USCITA MEZZI: blocco fisso da saltare (6 righe).
-// - Colonna B su ogni riga: solo l'etichetta del ruolo (AUT/CAP/SOC/ALL),
-//   non letta per i 4 ruoli base — il ruolo si ricava dalla posizione della
-//   riga; serve solo a riconoscere le righe aggiuntive "SOC/ALL" o "ALL".
+// - Colonna B su ogni riga: l'etichetta del ruolo (AUT/CAP/SOC/ALL), non
+//   letta per i 4 ruoli base — il ruolo si ricava dalla posizione della
+//   riga; serve a riconoscere le righe aggiuntive "SOC/ALL" o "ALL" e, nel
+//   centralino, il turno di ogni riga.
 // - Colonna C: chi è di turno (titolare); colonna D: possibili sostituti.
 //   Entrambe vuote = buco.
 // - Colonna I: note libere, su una qualunque delle righe del blocco (anche
@@ -50,18 +56,7 @@ enum RuoloPiano {
   const RuoloPiano(this.etichetta, this.sigla);
 }
 
-/// Fascia oraria di uno slot (nel foglio: MATT/POM/SER/NOT).
-enum FasciaPiano {
-  mattina('Mattina'),
-  pomeriggio('Pomeriggio'),
-  sera('Sera'),
-  notte('Notte');
-
-  final String etichetta;
-  const FasciaPiano(this.etichetta);
-}
-
-/// Un singolo slot del piano: un ruolo, in una fascia, in un giorno.
+/// Un singolo slot del piano: un ruolo, in un turno, in un giorno.
 /// [titolare] (colonna C) e [sostituti] (colonna D) restano separati perché
 /// nel foglio hanno significati diversi: chi è di turno e chi può subentrare.
 /// Buco = entrambe le colonne vuote (stessa regola del tool HTML: un giorno
@@ -69,12 +64,11 @@ enum FasciaPiano {
 class SlotPiano {
   final int giorno;
   /// Progressivo del blocco all'interno del giorno: due blocchi con stessa
-  /// macro e fascia (es. due ambulanze H12 al mattino) restano equipaggi
+  /// macro e descrizione (es. due ambulanze H12 al mattino) restano equipaggi
   /// distinti nel dettaglio, invece di mescolare i ruoli.
   final int blocco;
   final String macro; // H12 / H24 / ASSISTENZA / GETTONE
   final RuoloPiano ruolo;
-  final FasciaPiano fascia;
   final String titolare;
   final String sostituti;
   /// Orario del blocco come compare nella colonna info del foglio (terza riga,
@@ -84,10 +78,12 @@ class SlotPiano {
   /// Nota della riga (colonna I del foglio), vuota se assente. Non influisce
   /// su [buco]: una riga con solo una nota resta scoperta.
   final String note;
-  /// Testo grezzo della seconda riga del blocco in colonna A (sotto il
-  /// titolo): per le assistenze è il nome dell'evento, mostrato sotto
-  /// "Assistenza" nel dettaglio; per gli altri blocchi è la descrizione della
-  /// fascia. Vuoto per il centralino, che su quella riga ha l'orario.
+  /// Cosa dice il foglio di questo turno, com'è scritto. Nei blocchi a 4
+  /// ruoli è la seconda riga in colonna A: per le assistenze il nome
+  /// dell'evento, per H12/H24 il turno ("SERA", "NOTTE", ma anche "CVB").
+  /// Nel centralino è la colonna B della sua riga ("MATTINA", "SERA").
+  /// Niente fasce preimpostate: un H24 "CVB" 20:00 - 06:00 veniva
+  /// classificato come sera. Vuoto se il foglio non scrive niente.
   final String descrizione;
 
   const SlotPiano({
@@ -95,7 +91,6 @@ class SlotPiano {
     required this.blocco,
     required this.macro,
     required this.ruolo,
-    required this.fascia,
     required this.titolare,
     required this.sostituti,
     this.orario = '',
@@ -118,7 +113,6 @@ class SlotPiano {
         'blocco': blocco,
         'macro': macro,
         'ruolo': ruolo.name,
-        'fascia': fascia.name,
         'titolare': titolare,
         'sostituti': sostituti,
         'orario': orario,
@@ -134,7 +128,8 @@ class SlotPiano {
         blocco: map['blocco'] as int,
         macro: map['macro'] as String,
         ruolo: RuoloPiano.values.byName(map['ruolo'] as String),
-        fascia: FasciaPiano.values.byName(map['fascia'] as String),
+        // Le cache scritte prima hanno anche 'fascia': si ignora. Il
+        // centralino lì ha la descrizione vuota, fino al refresh.
         titolare: map['titolare'] as String? ?? '',
         sostituti: map['sostituti'] as String? ?? '',
         orario: map['orario'] as String? ?? '',
@@ -285,6 +280,10 @@ class PianoMensile {
 const _prefissiGiorno = {'LUN', 'MAR', 'MER', 'GIO', 'VEN', 'SAB', 'DOM'};
 const _macroBlocchi = {'H12', 'H24', 'ASSISTENZA', 'GETTONE', 'CENTRALINO'};
 
+/// Etichette dei ruoli in colonna B: nel centralino una riga con una di
+/// queste (la serale ha "ALL" sotto "SERA") non è un secondo turno.
+const _etichetteRuolo = {'AUT', 'CAP', 'SOC', 'ALL', 'SOC/ALL'};
+
 /// Estrae il piano mensile dai byte di un file XLSX.
 /// Lancia [FormatException] (messaggio già mostrabile all'utente) se il file
 /// non ha la struttura attesa. Top-level così è usabile con compute().
@@ -323,8 +322,7 @@ PianoMensile parsePianoMensile(List<int> bytes) {
   for (final nome in fogli) {
     final giorno = _numeroGiorno(nome);
     if (giorno == null || giorno < 1 || giorno > giorniNelMese) continue;
-    final diurno = nome.toUpperCase().contains('DIURNO');
-    blocco = _parseFoglio(excel.tables[nome]!, giorno, diurno, blocco, slots);
+    blocco = _parseFoglio(excel.tables[nome]!, giorno, blocco, slots);
   }
 
   return PianoMensile(anno: anno, mese: mese, slots: slots);
@@ -373,7 +371,7 @@ int? _numeroGiorno(String nomeFoglio) {
 /// Scansiona una scheda giorno e accoda gli slot trovati a [slots].
 /// Riceve e restituisce il contatore dei blocchi (v. parsePianoMensile).
 int _parseFoglio(
-    Sheet foglio, int giorno, bool diurno, int bloccoIniziale, List<SlotPiano> slots) {
+    Sheet foglio, int giorno, int bloccoIniziale, List<SlotPiano> slots) {
   final righe = foglio.rows;
   final maxRiga = righe.length;
   var blocco = bloccoIniziale;
@@ -421,27 +419,28 @@ int _parseFoglio(
       // coerenza con l'output a cui l'utente è abituato.
       blocco++;
       // L'orario del centralino è sulla riga sotto il titolo (r+1), non
-      // sulla terza come nei blocchi a 4 ruoli; nella scheda diurna la cella
-      // contiene i due intervalli mattina/pomeriggio separati da "/", che
-      // vanno divisi tra i due slot ("/" non compare mai negli orari). Solo
-      // colonna A: la B in questa riga non è testo dell'orario, è
-      // l'etichetta del ruolo di quella riga (vedi sotto).
+      // sulla terza come nei blocchi a 4 ruoli; con due turni la cella
+      // contiene i due intervalli separati da "/", che vanno divisi tra i
+      // due slot ("/" non compare mai negli orari). Solo colonna A: la B in
+      // questa riga non è testo dell'orario.
       final orari = testo(r + 1, 0).trim().split('/');
-      if (diurno) {
+      // Il turno di ogni riga è scritto in colonna B (MATTINA e POMERIGGIO
+      // sulle prime due righe nella diurna, SERA e poi ALL nella serale): si
+      // legge da lì invece di dedurlo da "DIURNO" nel nome della scheda. La
+      // prima riga è sempre uno slot; la seconda solo se in colonna B c'è un
+      // testo che non è l'etichetta di un ruolo.
+      slots.add(SlotPiano(giorno: giorno, blocco: blocco, macro: 'H24',
+          ruolo: RuoloPiano.centralino, descrizione: testo(r, 1),
+          orario: orari.first.trim(),
+          titolare: titolare(r), sostituti: sostituti(r), note: note(r)));
+      final seconda = testo(r + 1, 1);
+      if (seconda.isNotEmpty &&
+          !_etichetteRuolo.contains(seconda.toUpperCase().replaceAll(' ', ''))) {
         slots.add(SlotPiano(giorno: giorno, blocco: blocco, macro: 'H24',
-            ruolo: RuoloPiano.centralino, fascia: FasciaPiano.mattina,
-            orario: orari.first.trim(),
-            titolare: titolare(r), sostituti: sostituti(r), note: note(r)));
-        slots.add(SlotPiano(giorno: giorno, blocco: blocco, macro: 'H24',
-            ruolo: RuoloPiano.centralino, fascia: FasciaPiano.pomeriggio,
+            ruolo: RuoloPiano.centralino, descrizione: seconda,
             orario: orari.length > 1 ? orari[1].trim() : '',
             titolare: titolare(r + 1), sostituti: sostituti(r + 1),
             note: note(r + 1)));
-      } else {
-        slots.add(SlotPiano(giorno: giorno, blocco: blocco, macro: 'H24',
-            ruolo: RuoloPiano.centralino, fascia: FasciaPiano.sera,
-            orario: orari.first.trim(),
-            titolare: titolare(r), sostituti: sostituti(r), note: note(r)));
       }
       r += 3;
       continue;
@@ -449,13 +448,13 @@ int _parseFoglio(
 
     // Blocco equipaggio a 4 ruoli (H12/H24/ASSISTENZA/GETTONE). Ogni riga ha
     // colonna A col contenuto informativo (titolo blocco sulla riga r,
-    // descrizione della fascia sulla riga del Cs r+1, orario del blocco
+    // descrizione del turno sulla riga del Cs r+1, orario del blocco
     // sulla riga del Terzo r+2, monte ore sulla riga del Quarto r+3, che non
     // serve), colonna B col nome del ruolo di quella riga (Autista/Cs/Terzo/
     // Quarto, solo etichetta — non letta, il ruolo si ricava dalla
     // posizione), colonna C il titolare, D i sostituti e I la nota.
-    // Testo originale (per mostrarlo, es. il nome dell'assistenza) e
-    // maiuscolo (per riconoscere la fascia).
+    // Testo originale (quello che si mostra: "SERA", "CVB", il nome
+    // dell'assistenza) e maiuscolo (per riconoscere il template vuoto).
     final descrizioneTesto = testo(r + 1, 0);
     final descrizione = descrizioneTesto.toUpperCase();
     final orario = testo(r + 2, 0);
@@ -483,22 +482,11 @@ int _parseFoglio(
       }
     }
 
-    var fascia = diurno ? FasciaPiano.mattina : FasciaPiano.sera;
-    if (descrizione.contains('MATT')) {
-      fascia = FasciaPiano.mattina;
-    } else if (descrizione.contains('POM')) {
-      fascia = FasciaPiano.pomeriggio;
-    } else if (descrizione.contains('SER')) {
-      fascia = FasciaPiano.sera;
-    } else if (descrizione.contains('NOT')) {
-      fascia = FasciaPiano.notte;
-    }
-
     blocco++;
     const ruoli = [RuoloPiano.autista, RuoloPiano.cs, RuoloPiano.terzo, RuoloPiano.quarto];
     for (var i = 0; i < ruoli.length; i++) {
       slots.add(SlotPiano(giorno: giorno, blocco: blocco, macro: valA,
-          ruolo: ruoli[i], fascia: fascia, orario: orario,
+          ruolo: ruoli[i], orario: orario,
           descrizione: descrizioneTesto,
           titolare: titolare(r + i), sostituti: sostituti(r + i),
           note: note(r + i)));
@@ -508,7 +496,7 @@ int _parseFoglio(
     for (var i = 4; i < righeBlocco; i++) {
       final riga = r + i;
       slots.add(SlotPiano(giorno: giorno, blocco: blocco, macro: valA,
-          ruolo: RuoloPiano.aggiuntivo, fascia: fascia, orario: orario,
+          ruolo: RuoloPiano.aggiuntivo, orario: orario,
           descrizione: descrizioneTesto,
           titolare: titolare(riga), sostituti: sostituti(riga),
           note: note(riga)));

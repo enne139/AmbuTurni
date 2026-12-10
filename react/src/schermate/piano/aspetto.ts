@@ -1,27 +1,63 @@
-import type { FasciaPiano, SlotPiano } from '../../piano/pianoMensile'
-import { ETICHETTA_FASCIA } from '../../piano/pianoMensile'
+import type { SlotPiano } from '../../piano/pianoMensile'
 
 // Colori e titoli condivisi da calendario e ricerca del Piano turni, gli
 // stessi della versione Flutter.
 
-export const COLORI_FASCIA: Record<FasciaPiano, string> = {
+/**
+ * Parola del foglio che dà colore e posto in sequenza a un turno. Il parser
+ * non ha fasce (tiene solo il testo del foglio): è la schermata che
+ * riconosce SERA, NOTTE... per colorare. Il testo mostrato resta quello del
+ * foglio.
+ */
+export type Parola = 'mattina' | 'pomeriggio' | 'sera' | 'notte'
+/** Nell'ordine della giornata: decide anche l'ordine delle card a parità di priorità. */
+export const PAROLE: Parola[] = ['mattina', 'pomeriggio', 'sera', 'notte']
+export const ETICHETTA_PAROLA: Record<Parola, string> = { mattina: 'Mattina', pomeriggio: 'Pomeriggio', sera: 'Sera', notte: 'Notte' }
+
+/**
+ * La parola scritta nel foglio per il turno, null se non è una delle quattro
+ * (per esempio "CVB"). Basta l'inizio: nei fogli compaiono "MATT",
+ * "POMERIGGIO ", "TURNO POMERIGGIO"...
+ */
+export function parola(s: SlotPiano): Parola | null {
+  const t = s.descrizione.toUpperCase()
+  if (t.includes('MATT')) return 'mattina'
+  if (t.includes('POM')) return 'pomeriggio'
+  if (t.includes('SER')) return 'sera'
+  if (t.includes('NOT')) return 'notte'
+  return null
+}
+
+export const COLORI_PAROLA: Record<Parola, string> = {
   mattina: '#FFEB3B',
   pomeriggio: '#FF9800',
   sera: '#4CAF50',
   notte: '#2196F3',
 }
+/** Grigio per i turni con un'altra parola nel foglio (per esempio "CVB"): un colore di sera o notte direbbe il falso. */
+export const COLORE_ALTRO = '#9E9E9E'
 export const COLORE_ASSISTENZA = '#BA68C8'
 /** Segnalino "sei di turno": un colore che non è di nessuna fascia. */
 export const COLORE_NOME_CERCATO = '#26C6DA'
 
-export const colorePerSlot = (s: SlotPiano) => (s.macro === 'ASSISTENZA' || s.macro === 'GETTONE' ? COLORE_ASSISTENZA : COLORI_FASCIA[s.fascia])
+export const colorePerSlot = (s: SlotPiano) => {
+  if (s.macro === 'ASSISTENZA' || s.macro === 'GETTONE') return COLORE_ASSISTENZA
+  const p = parola(s)
+  return p ? COLORI_PAROLA[p] : COLORE_ALTRO
+}
+
+/** "H24 · SERA", "H24 · CVB": il testo com'è scritto nel foglio, o solo "H24" se il foglio non scrive niente. */
+const conTurno = (prefisso: string, s: SlotPiano) => (s.descrizione ? `${prefisso} · ${s.descrizione}` : prefisso)
+
+/** Etichetta di riga del centralino: il turno di colonna B ("MATTINA"), o "Centralino" se non c'è. */
+export const etichettaCentralino = (s: SlotPiano) => s.descrizione || 'Centralino'
 
 /** Descrizione breve di uno slot, nella forma dei titoli delle card del giorno. */
 export function titoloSlot(s: SlotPiano): string {
-  if (s.ruolo === 'centralino') return `Centralino · ${ETICHETTA_FASCIA[s.fascia]}`
+  if (s.ruolo === 'centralino') return conTurno('Centralino', s)
   if (s.macro === 'ASSISTENZA') return 'Assistenza'
   if (s.macro === 'GETTONE') return 'Gettone'
-  return `${s.macro} · ${ETICHETTA_FASCIA[s.fascia]}`
+  return conTurno(s.macro, s)
 }
 
 export function titoloBlocco(gruppo: SlotPiano[]): string {
@@ -29,20 +65,27 @@ export function titoloBlocco(gruppo: SlotPiano[]): string {
   if (primo.ruolo === 'centralino') return 'Centralino'
   if (primo.macro === 'ASSISTENZA') return 'Assistenza'
   if (primo.macro === 'GETTONE') return 'Gettone'
-  return `${primo.macro} · ${ETICHETTA_FASCIA[primo.fascia]}`
+  return conTurno(primo.macro, primo)
 }
 
 /**
- * Parola fra parentesi nel titolo dell'evento ("CVS (sera)"), il formato
- * scelto dall'utente. Il centralino si controlla prima della macro: il
- * parser gli dà H24, e senza il controllo prenderebbe la fascia.
+ * Parola fra parentesi nel titolo dell'evento: per H12/H24 il turno com'è
+ * scritto nel foglio ("CVS (SERA)", "CVS (CVB)"). Il centralino si controlla
+ * prima della macro: il parser gli dà H24, e senza il controllo prenderebbe
+ * il turno.
  */
 export function etichettaEvento(s: SlotPiano): string {
   if (s.ruolo === 'centralino') return 'centralino'
   if (s.macro === 'GETTONE') return 'gettone'
   if (s.macro === 'ASSISTENZA') return 'assistenza'
-  if (s.macro === 'H12' || s.macro === 'H24') return ETICHETTA_FASCIA[s.fascia].toLowerCase()
+  if (s.macro === 'H12' || s.macro === 'H24') return s.descrizione || 'altro'
   return 'altro'
+}
+
+/** Posizione della parola nella giornata; un'altra parola (o nessuna) va in fondo. */
+export const indiceParola = (s: SlotPiano) => {
+  const p = parola(s)
+  return p ? PAROLE.indexOf(p) : PAROLE.length
 }
 
 /**
@@ -53,11 +96,14 @@ export function etichettaEvento(s: SlotPiano): string {
  */
 export function prioritaBlocco(gruppo: SlotPiano[]): number {
   const primo = gruppo[0]
-  if (primo.ruolo === 'centralino') return gruppo.some((s) => s.fascia === 'mattina' || s.fascia === 'pomeriggio') ? 2 : 7
-  if (primo.macro === 'H24') return { mattina: 0, pomeriggio: 1, sera: 5, notte: 6 }[primo.fascia]
-  // Un H12 di sera o di notte resta un equipaggio di emergenza: subito dopo
-  // il centralino serale, prima di assistenze e gettoni.
-  if (primo.macro === 'H12') return { mattina: 3, pomeriggio: 4, sera: 8, notte: 8 }[primo.fascia]
+  const p = parola(primo)
+  if (primo.ruolo === 'centralino') return gruppo.some((s) => parola(s) === 'mattina' || parola(s) === 'pomeriggio') ? 2 : 7
+  // Un H24 con un'altra parola (per esempio "CVB") va dopo la notte: a
+  // parità di priorità indiceParola lo mette in fondo.
+  if (primo.macro === 'H24') return p ? { mattina: 0, pomeriggio: 1, sera: 5, notte: 6 }[p] : 6
+  // Un H12 di sera, di notte o con un'altra parola resta un equipaggio di
+  // emergenza: subito dopo il centralino serale, prima di assistenze e gettoni.
+  if (primo.macro === 'H12') return p ? { mattina: 3, pomeriggio: 4, sera: 8, notte: 8 }[p] : 8
   if (primo.macro === 'ASSISTENZA') return 9
   if (primo.macro === 'GETTONE') return 10
   return 11

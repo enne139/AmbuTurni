@@ -44,15 +44,34 @@ describe('blocchi equipaggio', () => {
     const slots = parsa(base({ A6: 'H24', A7: 'MATTINA', C6: 'Rossi', D6: 'Verdi', C7: 'Bianchi' })).delGiorno(1)
     expect(slots).toHaveLength(4)
     const autista = ruolo(slots, 'autista')
-    expect([autista?.titolare, autista?.sostituti, autista && buco(autista), autista?.fascia, autista?.macro]).toEqual(['Rossi', 'Verdi', false, 'mattina', 'H24'])
+    expect([autista?.titolare, autista?.sostituti, autista && buco(autista), autista?.descrizione, autista?.macro]).toEqual(['Rossi', 'Verdi', false, 'MATTINA', 'H24'])
     expect(ruolo(slots, 'cs')?.sostituti).toBe('')
     expect(slots.filter(buco).map((s) => s.ruolo)).toEqual(['terzo', 'quarto'])
   })
-  it('solo il sostituto non è un buco; fascia di default', () => {
+  it('solo il sostituto non è un buco; il turno com\'è scritto, senza default', () => {
     expect(buco(parsa(base({ A6: 'H24', D6: 'Verdi' })).delGiorno(1)[0])).toBe(false)
-    expect(parsa(base({ A6: 'H24' }, 'LUN DIURNO 1')).delGiorno(1)[0].fascia).toBe('mattina')
-    expect(parsa(base({ A6: 'H24' })).delGiorno(1)[0].fascia).toBe('sera')
-    expect(parsa(base({ A6: 'H12', A7: 'POMERIGGIO' })).delGiorno(1)[0].fascia).toBe('pomeriggio')
+    // Prima valeva mattina con DIURNO e sera altrimenti: una fascia inventata.
+    expect(parsa(base({ A6: 'H24' }, 'LUN DIURNO 1')).delGiorno(1)[0].descrizione).toBe('')
+    expect(parsa(base({ A6: 'H24' })).delGiorno(1)[0].descrizione).toBe('')
+    expect(parsa(base({ A6: 'H12', A7: 'TURNO POMERIGGIO', B7: 'CAP' })).delGiorno(1)[0].descrizione).toBe('TURNO POMERIGGIO')
+  })
+  it('H24 "CVB" del foglio di dicembre: descrizione e orario del foglio, non sera', () => {
+    // Caso vero (MER 9, dicembre 2026): prima compariva come "H24 · Sera".
+    const p = parsa({
+      'MER 9': {
+        B2: '01/12/2026',
+        A16: 'H24', B16: 'AUT', C16: 'TOBLINI SEL', I16: 'AUTO 72',
+        A17: 'CVB ', B17: 'CAP', C17: 'BRUNDU VAL',
+        A18: '20:00 - 06:00', B18: 'SOC', C18: 'TANDI SIM',
+        A19: 10, B19: 'ALL',
+      },
+    })
+    const slots = p.delGiorno(9)
+    expect(slots.map((s) => s.descrizione)).toEqual(['CVB', 'CVB', 'CVB', 'CVB'])
+    expect(slots[0].orario).toBe('20:00 - 06:00')
+    // Nessuna fascia preimpostata, nemmeno nella cache.
+    expect('fascia' in p.toMap().slots[0]).toBe(false)
+    expect(p.intervalloEvento(slots[0])).toEqual([new Date(2026, 11, 9, 20, 0), new Date(2026, 11, 10, 6, 0)])
   })
   it('schede diurna e notturna dello stesso giorno: blocchi distinti', () => {
     const p = parsa({ 'LUN DIURNO 1': { B2: '01/07/2026', A6: 'H24', C6: 'A' }, 'LUN 1': { A6: 'H24', C6: 'B' } })
@@ -85,14 +104,19 @@ describe('persone aggiuntive (SOC/ALL)', () => {
 })
 
 describe('centralino, assistenze, righe estranee', () => {
-  it('centralino diurno: due slot con i due orari; notturno: uno', () => {
-    const d = parsa(base({ A6: 'CENTRALINO', C6: 'Uno', A7: '8:30 - 13:30/13:30 - 18:30', C7: 'Due' }, 'LUN DIURNO 1')).delGiorno(1)
-    expect(d.map((s) => [s.fascia, s.titolare, s.orario])).toEqual([
-      ['mattina', 'Uno', '8:30 - 13:30'],
-      ['pomeriggio', 'Due', '13:30 - 18:30'],
+  it('centralino: i turni dalla colonna B, due slot con i due orari o uno solo', () => {
+    const d = parsa(base({ A6: 'CENTRALINO', B6: 'MATTINA', C6: 'Uno', A7: '8:30 - 13:30/13:30 - 18:30', B7: 'POMERIGGIO', C7: 'Due' }, 'LUN DIURNO 1')).delGiorno(1)
+    expect(d.map((s) => [s.descrizione, s.titolare, s.orario])).toEqual([
+      ['MATTINA', 'Uno', '8:30 - 13:30'],
+      ['POMERIGGIO', 'Due', '13:30 - 18:30'],
     ])
-    const n = parsa(base({ A6: 'CENTRALINO', C6: 'Tre', A7: '18:30 - 23:30' })).delGiorno(1)
-    expect(n.map((s) => [s.fascia, s.orario])).toEqual([['sera', '18:30 - 23:30']])
+    const n = parsa(base({ A6: 'CENTRALINO', B6: 'SERA', C6: 'Tre', A7: '18:30 - 23:30', B7: 'ALL', B8: 'ALL' })).delGiorno(1)
+    expect(n.map((s) => [s.descrizione, s.orario])).toEqual([['SERA', '18:30 - 23:30']])
+  })
+  it('centralino: il turno non si deduce da DIURNO; niente in colonna B, uno slot senza descrizione', () => {
+    expect(parsa(base({ A6: 'CENTRALINO', B6: 'NOTTE' }, 'LUN DIURNO 1')).delGiorno(1).map((s) => s.descrizione)).toEqual(['NOTTE'])
+    const senza = parsa(base({ A6: 'CENTRALINO', C6: 'Neri', C7: 'Bianchi' }, 'LUN DIURNO 1')).delGiorno(1)
+    expect(senza.map((s) => [s.descrizione, s.titolare])).toEqual([['', 'Neri']])
   })
   it('assistenza template ignorata; compilata col nome dalla seconda riga', () => {
     expect(parsa(base({ A6: 'ASSISTENZA' })).delGiorno(1)).toHaveLength(0)
@@ -151,7 +175,7 @@ describe('note e cache', () => {
     expect(quarto?.note).toBe('manca')
     expect(quarto && buco(quarto)).toBe(true)
   })
-  it('roundtrip della cache, anche senza note; valori sconosciuti lanciano', () => {
+  it('roundtrip della cache, anche vecchia (con fascia, senza note); valori sconosciuti lanciano', () => {
     const p = parsa(base({ A6: 'H24', A8: '18:30 - 23:30', C6: 'Rossi', I6: 'x' }))
     const copia = PianoMensile.fromMap(JSON.parse(JSON.stringify(p.toMap())))
     expect(copia.toMap()).toEqual(p.toMap())
@@ -191,13 +215,13 @@ describe('foglio reale', () => {
     const slots = p.delGiorno(1)
     expect(slots).toHaveLength(9)
     const sera = slots.filter((s) => s.blocco === 1)
-    expect(sera.every((s) => s.macro === 'H24' && s.fascia === 'sera' && s.orario === '18:30 - 23:30')).toBe(true)
+    expect(sera.every((s) => s.macro === 'H24' && s.descrizione === 'SERA' && s.orario === '18:30 - 23:30')).toBe(true)
     const notte = slots.filter((s) => s.blocco === 2)
-    expect(notte.every((s) => s.fascia === 'notte' && s.orario === '23:30 - 6:00')).toBe(true)
+    expect(notte.every((s) => s.descrizione === 'NOTTE' && s.orario === '23:30 - 6:00')).toBe(true)
     const autista = ruolo(notte, 'autista')
     expect([autista?.titolare, autista?.sostituti]).toEqual(['VOLPE BAR', 'CHIERICI'])
     expect(autista && p.intervalloEvento(autista)).toEqual([new Date(2026, 6, 1, 23, 30), new Date(2026, 6, 2, 6, 0)])
     const centralino = slots.filter((s) => s.blocco === 3)
-    expect(centralino.map((s) => [s.ruolo, s.fascia, s.orario, s.titolare])).toEqual([['centralino', 'sera', '18:30 - 23:30', 'LANDRIANI SER']])
+    expect(centralino.map((s) => [s.ruolo, s.descrizione, s.orario, s.titolare])).toEqual([['centralino', 'SERA', '18:30 - 23:30', 'LANDRIANI SER']])
   })
 })

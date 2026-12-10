@@ -5,28 +5,29 @@ import { leggiXlsx, type Foglio } from './xlsx'
 // equipaggio, assegnati e buchi. Stessa struttura del foglio e stessi casi
 // della versione Flutter (e del tool HTML da cui è nato):
 // - una scheda per giorno: "LUN 1", "MAR 2", anche "GIO DIURNO 5"; contano
-//   il giorno della settimana in testa e il numero in coda. "DIURNO" cambia
-//   la fascia di default e gli slot del centralino;
+//   il giorno della settimana in testa e il numero in coda. "DIURNO" non
+//   cambia la lettura: fasce e centralino si leggono dalle celle;
 // - B2 della prima scheda: data di inizio mese (mese e anno);
 // - dalla riga 6 in giù, blocchi riconosciuti dalla colonna A:
 //   * H12/H24/ASSISTENZA/GETTONE: 4 righe di ruoli (Autista, Cs, Terzo,
 //     Quarto), poi zero o più righe "SOC/ALL" o "ALL" in colonna B, persone
-//     in più che non sono mai un buco. La fascia (MATT/POM/SER/NOT) è nella
-//     seconda riga della colonna A, l'orario nella terza. Un'assistenza o un
-//     gettone senza descrizione né nomi è spazio predisposto e si salta;
-//   * CENTRALINO: 2 slot (mattina e pomeriggio) se diurno, 1 (sera)
-//     altrimenti; l'orario è nella riga sotto il titolo, nel diurno i due
-//     intervalli separati da "/";
+//     in più che non sono mai un buco. In colonna A la seconda riga dice
+//     cos'è il turno ("SERA", "NOTTE", "CVB", il nome dell'assistenza) e la
+//     terza l'orario: si tengono come testo, senza fasce preimpostate e
+//     senza default. Un'assistenza o un gettone senza descrizione né nomi è
+//     spazio predisposto e si salta;
+//   * CENTRALINO: in colonna B la prima riga dice il turno ("MATTINA",
+//     "SERA"); la seconda è un secondo turno se in colonna B ha un testo che
+//     non è un ruolo ("POMERIGGIO" sì, "ALL" no). L'orario è nella riga
+//     sotto il titolo, con due turni i due intervalli separati da "/";
 //   * USCITA MEZZI: blocco fisso di 6 righe da saltare.
 // - Colonna C: chi è di turno; D: possibili sostituti (entrambe vuote =
 //   buco); I: nota della riga.
 
 export type RuoloPiano = 'autista' | 'cs' | 'terzo' | 'quarto' | 'centralino' | 'aggiuntivo'
-export type FasciaPiano = 'mattina' | 'pomeriggio' | 'sera' | 'notte'
 
 /** Nell'ordine delle righe del blocco; i nomi sono quelli della cache di Flutter. */
 export const RUOLI_PIANO: RuoloPiano[] = ['autista', 'cs', 'terzo', 'quarto', 'centralino', 'aggiuntivo']
-export const FASCE_PIANO: FasciaPiano[] = ['mattina', 'pomeriggio', 'sera', 'notte']
 
 export const ETICHETTA_RUOLO: Record<RuoloPiano, string> = {
   autista: 'Autista',
@@ -36,25 +37,30 @@ export const ETICHETTA_RUOLO: Record<RuoloPiano, string> = {
   centralino: 'Centralino',
   aggiuntivo: 'Aggiuntivo',
 }
-export const ETICHETTA_FASCIA: Record<FasciaPiano, string> = { mattina: 'Mattina', pomeriggio: 'Pomeriggio', sera: 'Sera', notte: 'Notte' }
 
 export interface SlotPiano {
   giorno: number
   /**
-   * Progressivo del blocco in tutto il file: due ambulanze H12 nella stessa
-   * fascia restano equipaggi distinti invece di mescolare i ruoli.
+   * Progressivo del blocco in tutto il file: due ambulanze H12 nello stesso
+   * turno restano equipaggi distinti invece di mescolare i ruoli.
    */
   blocco: number
   /** H12 / H24 / ASSISTENZA / GETTONE (il centralino ha H24). */
   macro: string
   ruolo: RuoloPiano
-  fascia: FasciaPiano
   titolare: string
   sostituti: string
   /** Orario del blocco com'è scritto nel foglio, per esempio "18:30 - 23:30". */
   orario: string
   note: string
-  /** Seconda riga del blocco in colonna A: per le assistenze il nome dell'evento. */
+  /**
+   * Cosa dice il foglio di questo turno, com'è scritto. Nei blocchi a 4
+   * ruoli la seconda riga in colonna A: per le assistenze il nome
+   * dell'evento, per H12/H24 il turno ("SERA", "NOTTE", ma anche "CVB").
+   * Nel centralino la colonna B della sua riga ("MATTINA", "SERA"). Niente
+   * fasce preimpostate: un H24 "CVB" 20:00 - 06:00 veniva classificato come
+   * sera. Vuoto se il foglio non scrive niente.
+   */
   descrizione: string
 }
 
@@ -109,13 +115,14 @@ export class PianoMensile {
     const testo = (v: unknown) => (typeof v === 'string' ? v : '')
     const slots = m.slots.map((x: Record<string, unknown>): SlotPiano => {
       if (typeof x.giorno !== 'number' || typeof x.blocco !== 'number' || typeof x.macro !== 'string') throw new Error('cache non valida')
-      if (!RUOLI_PIANO.includes(x.ruolo as RuoloPiano) || !FASCE_PIANO.includes(x.fascia as FasciaPiano)) throw new Error('cache non valida')
+      if (!RUOLI_PIANO.includes(x.ruolo as RuoloPiano)) throw new Error('cache non valida')
+      // Le cache scritte prima hanno anche 'fascia': si ignora. Il centralino
+      // lì ha la descrizione vuota, fino al refresh.
       return {
         giorno: x.giorno,
         blocco: x.blocco,
         macro: x.macro,
         ruolo: x.ruolo as RuoloPiano,
-        fascia: x.fascia as FasciaPiano,
         titolare: testo(x.titolare),
         sostituti: testo(x.sostituti),
         orario: testo(x.orario),
@@ -179,6 +186,9 @@ export class PianoMensile {
 const PREFISSI_GIORNO = new Set(['LUN', 'MAR', 'MER', 'GIO', 'VEN', 'SAB', 'DOM'])
 const MACRO_BLOCCHI = new Set(['H12', 'H24', 'ASSISTENZA', 'GETTONE', 'CENTRALINO'])
 
+/** Etichette dei ruoli in colonna B: nel centralino una riga con una di queste ("ALL" sotto "SERA") non è un secondo turno. */
+const ETICHETTE_RUOLO = new Set(['AUT', 'CAP', 'SOC', 'ALL', 'SOC/ALL'])
+
 /** "LUN 12" -> 12, "GIO DIURNO 5" -> 5. */
 function numeroGiorno(nome: string): number | null {
   const m = /(\d+)\s*$/.exec(nome.trim())
@@ -225,12 +235,12 @@ export function parsePianoMensile(byte: Uint8Array, adesso = new Date()): PianoM
   for (const nome of fogli) {
     const giorno = numeroGiorno(nome)
     if (giorno === null || giorno < 1 || giorno > giorniNelMese) continue
-    blocco = leggiScheda(tabelle.get(nome) ?? [], giorno, nome.toUpperCase().includes('DIURNO'), blocco, slots)
+    blocco = leggiScheda(tabelle.get(nome) ?? [], giorno, blocco, slots)
   }
   return new PianoMensile(anno, mese, slots)
 }
 
-function leggiScheda(foglio: Foglio, giorno: number, diurno: boolean, bloccoIniziale: number, slots: SlotPiano[]): number {
+function leggiScheda(foglio: Foglio, giorno: number, bloccoIniziale: number, slots: SlotPiano[]): number {
   let blocco = bloccoIniziale
   const maxRiga = foglio.length
   // Riga da 1 come nel foglio, colonna da 0. I numeri diventano testo come
@@ -246,12 +256,11 @@ function leggiScheda(foglio: Foglio, giorno: number, diurno: boolean, bloccoIniz
   // blocco. Solo queste: un blocco attaccato senza riga vuota inizia con "AUT".
   const rigaAggiuntiva = (r: number) => ['SOC/ALL', 'ALL'].includes(testo(r, 1).toUpperCase().replaceAll(' ', ''))
   const rigaVuota = (r: number) => !titolare(r) && !sostituti(r)
-  const slot = (r: number, ruolo: RuoloPiano, fascia: FasciaPiano, macro: string, orario: string, descrizione = ''): SlotPiano => ({
+  const slot = (r: number, ruolo: RuoloPiano, macro: string, orario: string, descrizione: string): SlotPiano => ({
     giorno,
     blocco,
     macro,
     ruolo,
-    fascia,
     titolare: titolare(r),
     sostituti: sostituti(r),
     orario,
@@ -274,17 +283,19 @@ function leggiScheda(foglio: Foglio, giorno: number, diurno: boolean, bloccoIniz
       // Macro H24 come nel tool HTML: a distinguerlo basta il ruolo.
       blocco++
       const orari = testo(r + 1, 0).trim().split('/')
-      if (diurno) {
-        slots.push(slot(r, 'centralino', 'mattina', 'H24', orari[0].trim()))
-        slots.push(slot(r + 1, 'centralino', 'pomeriggio', 'H24', orari.length > 1 ? orari[1].trim() : ''))
-      } else {
-        slots.push(slot(r, 'centralino', 'sera', 'H24', orari[0].trim()))
+      // Il turno di ogni riga è scritto in colonna B, non si deduce da
+      // "DIURNO". La prima riga è sempre uno slot; la seconda solo se in
+      // colonna B ha un testo che non è un ruolo (nella serale c'è "ALL").
+      slots.push(slot(r, 'centralino', 'H24', orari[0].trim(), testo(r, 1)))
+      const seconda = testo(r + 1, 1)
+      if (seconda && !ETICHETTE_RUOLO.has(seconda.toUpperCase().replaceAll(' ', ''))) {
+        slots.push(slot(r + 1, 'centralino', 'H24', orari.length > 1 ? orari[1].trim() : '', seconda))
       }
       r += 3
       continue
     }
 
-    // Blocco a 4 ruoli: in colonna A titolo, descrizione della fascia,
+    // Blocco a 4 ruoli: in colonna A titolo, descrizione del turno,
     // orario e monte ore; il ruolo si ricava dalla posizione della riga.
     const descrizioneTesto = testo(r + 1, 0)
     const descrizione = descrizioneTesto.toUpperCase()
@@ -305,17 +316,11 @@ function leggiScheda(foglio: Foglio, giorno: number, diurno: boolean, bloccoIniz
       }
     }
 
-    let fascia: FasciaPiano = diurno ? 'mattina' : 'sera'
-    if (descrizione.includes('MATT')) fascia = 'mattina'
-    else if (descrizione.includes('POM')) fascia = 'pomeriggio'
-    else if (descrizione.includes('SER')) fascia = 'sera'
-    else if (descrizione.includes('NOT')) fascia = 'notte'
-
     blocco++
     const ruoli: RuoloPiano[] = ['autista', 'cs', 'terzo', 'quarto']
-    ruoli.forEach((ruolo, i) => slots.push(slot(r + i, ruolo, fascia, valA, orario, descrizioneTesto)))
+    ruoli.forEach((ruolo, i) => slots.push(slot(r + i, ruolo, valA, orario, descrizioneTesto)))
     // Righe in più anche vuote: il dettaglio mostra il posto libero.
-    for (let i = 4; i < righeBlocco; i++) slots.push(slot(r + i, 'aggiuntivo', fascia, valA, orario, descrizioneTesto))
+    for (let i = 4; i < righeBlocco; i++) slots.push(slot(r + i, 'aggiuntivo', valA, orario, descrizioneTesto))
     r += righeBlocco
   }
   return blocco

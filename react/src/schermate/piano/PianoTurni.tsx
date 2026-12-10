@@ -43,7 +43,7 @@ import { useNavigate } from 'react-router'
 import { messaggio, useDialoghi } from '../../componenti/Dialoghi'
 import { Caricamento, Pagina } from '../../componenti/Pagina'
 import { generaIcs, type EventoCalendario } from '../../piano/calendarioIcs'
-import { buco, ETICHETTA_FASCIA, ETICHETTA_RUOLO, FASCE_PIANO, orarioParsed, RUOLI_PIANO, type PianoMensile, type SlotPiano } from '../../piano/pianoMensile'
+import { assistenza, buco, ETICHETTA_RUOLO, orarioParsed, RUOLI_PIANO, type PianoMensile, type SlotPiano } from '../../piano/pianoMensile'
 import { salvaCalendario } from '../../piano/salvaCalendario'
 import {
   apriFoglioSalvato,
@@ -64,7 +64,22 @@ import {
 } from '../../piano/statoPiano'
 import { useStatoApp } from '../../stato/StatoApp'
 import { dataIso, formatData, GIORNI_SETTIMANA, MESI } from '../../utils/format'
-import { COLORE_ASSISTENZA, COLORE_NOME_CERCATO, COLORI_FASCIA, colorePerSlot, etichettaEvento, ora, prioritaBlocco, titoloBlocco } from './aspetto'
+import {
+  COLORE_ALTRO,
+  COLORE_ASSISTENZA,
+  COLORE_NOME_CERCATO,
+  COLORI_PAROLA,
+  colorePerSlot,
+  ETICHETTA_PAROLA,
+  etichettaCentralino,
+  etichettaEvento,
+  indiceParola,
+  ora,
+  PAROLE,
+  parola,
+  prioritaBlocco,
+  titoloBlocco,
+} from './aspetto'
 
 // Tool "Piano turni" (piano_turni_screen.dart): il foglio Google mensile
 // dei turni dell'associazione come calendario. Pallini colorati per fascia
@@ -278,6 +293,10 @@ function Calendario({ p, piano }: { p: StatoPiano; piano: PianoMensile }) {
   // giorniInServizio e non cercaNome: un titolare sostituito non lavora.
   const giorniConNome = piano.giorniInServizio(p.nomeCercato)
   const nome = p.nomeCercato.trim()
+  // Turni grigi, senza mattina/pomeriggio/sera/notte nel foglio (assistenze e gettoni hanno già il loro colore).
+  const conTurniSenzaFascia = Array.from({ length: piano.giorniNelMese }, (_, i) => piano.delGiorno(i + 1)).some((g) =>
+    g.some((s) => !assistenza(s) && parola(s) === null),
+  )
 
   /**
    * Tutti i turni del mese del nome cercato in un solo .ics, con la stessa
@@ -372,9 +391,11 @@ function Calendario({ p, piano }: { p: StatoPiano; piano: PianoMensile }) {
       </Box>
 
       <Box sx={{ display: 'flex', flexWrap: 'wrap', columnGap: 1.25, rowGap: 0.25, alignItems: 'center', px: 1, py: 0.25 }}>
-        {FASCE_PIANO.map((f) => (
-          <VoceLegenda key={f} colore={COLORI_FASCIA[f]} testo={ETICHETTA_FASCIA[f]} />
+        {PAROLE.map((p) => (
+          <VoceLegenda key={p} colore={COLORI_PAROLA[p]} testo={ETICHETTA_PAROLA[p]} />
         ))}
+        {/* Il grigio solo nei mesi con turni senza fascia nel foglio: negli altri non corrisponderebbe a nulla. */}
+        {conTurniSenzaFascia && <VoceLegenda colore={COLORE_ALTRO} testo="Altro" />}
         <VoceLegenda colore={COLORE_ASSISTENZA} testo="Assist./Gettone" />
         {/* Di chi sono i segnalini persona, che possono restare da una sessione passata. */}
         {nome && (
@@ -474,13 +495,13 @@ function VoceLegenda({ colore, testo }: { colore: string; testo: string }) {
   )
 }
 
-/** Una card per blocco, nell'ordine di prioritaBlocco; a parità la fascia, poi il foglio. */
+/** Una card per blocco, nell'ordine di prioritaBlocco; a parità la parola del turno, poi il foglio. */
 function DettaglioGiorno({ piano, slots, esclusi, nomeCercato }: { piano: PianoMensile; slots: SlotPiano[]; esclusi: Set<string>; nomeCercato: string }) {
   const blocchi = new Map<number, SlotPiano[]>()
   for (const s of slots) blocchi.set(s.blocco, [...(blocchi.get(s.blocco) ?? []), s])
   const ordinati = [...blocchi.values()]
     .map((g, i) => ({ g, i }))
-    .sort((a, b) => prioritaBlocco(a.g) - prioritaBlocco(b.g) || FASCE_PIANO.indexOf(a.g[0].fascia) - FASCE_PIANO.indexOf(b.g[0].fascia) || a.i - b.i)
+    .sort((a, b) => prioritaBlocco(a.g) - prioritaBlocco(b.g) || indiceParola(a.g[0]) - indiceParola(b.g[0]) || a.i - b.i)
   return (
     <Box sx={{ pb: 2 }}>
       {ordinati.map(({ g }) => (
@@ -496,7 +517,8 @@ function aggiungiAlCalendario(piano: PianoMensile, slot: SlotPiano) {
   if (!intervallo) return // il pulsante non compare senza orario
   const [inizio, fine] = intervallo
   const titolo = `CVS (${etichettaEvento(slot)})`
-  salvaCalendario(generaIcs([{ titolo, inizio, fine }]), `cvs_${dataIso(inizio)}_${etichettaEvento(slot)}.ics`)
+  // L'etichetta può venire dal foglio ("CVB", ma anche testo con spazi o "/"): nel nome del file solo lettere, cifre, "_" e "-".
+  salvaCalendario(generaIcs([{ titolo, inizio, fine }]), `cvs_${dataIso(inizio)}_${etichettaEvento(slot).replace(/[^A-Za-z0-9_-]+/g, '_')}.ics`)
 }
 
 const intestazione = { color: 'text.disabled', fontSize: 10, fontWeight: 600 } as const
@@ -570,7 +592,7 @@ function CardBlocco({ piano, gruppo, esclusi, nomeCercato }: { piano: PianoMensi
               {conNota.map((s, i) => (
                 <tr key={i}>
                   <Box component="td" sx={{ color: 'text.secondary', whiteSpace: 'nowrap' }}>
-                    {s.ruolo === 'centralino' ? ETICHETTA_FASCIA[s.fascia] : ETICHETTA_RUOLO[s.ruolo]}
+                    {s.ruolo === 'centralino' ? etichettaCentralino(s) : ETICHETTA_RUOLO[s.ruolo]}
                   </Box>
                   {/* Regola di giorniInServizio: il sostituto se c'è, altrimenti il titolare. */}
                   <td>{s.sostituti || s.titolare || '—'}</td>
@@ -602,7 +624,7 @@ function RigaSlot({ piano, slot, escluso, nomeCercato, calendarioInRiga }: { pia
   const q = nomeCercato.toLowerCase()
   const corrisponde = (t: string) => q !== '' && t.toLowerCase().includes(q)
   // Per il centralino la fascia distingue gli slot del blocco, per gli altri è nel titolo.
-  const etichetta = slot.ruolo === 'centralino' ? ETICHETTA_FASCIA[slot.fascia] : ETICHETTA_RUOLO[slot.ruolo]
+  const etichetta = slot.ruolo === 'centralino' ? etichettaCentralino(slot) : ETICHETTA_RUOLO[slot.ruolo]
   return (
     <Box sx={{ display: 'flex', alignItems: 'flex-start', py: 0.25 }}>
       <Typography color="text.secondary" sx={{ fontSize: 13, width: 90, flexShrink: 0 }}>

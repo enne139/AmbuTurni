@@ -565,8 +565,10 @@ Actions (`build-android.yml`) usa `flutter build apk`.
   costruiti in memoria col package stesso, nessuna fixture binaria) e gira
   in un isolate via `compute()` (il decode di ~30 schede bloccherebbe la UI).
   Struttura riconosciuta: schede "LUN 1"/"GIO DIURNO 5", blocchi H12/H24/
-  ASSISTENZA/GETTONE (4 ruoli)/CENTRALINO (1-2 slot)/USCITA MEZZI (saltato);
-  colonna C = titolare di turno, colonna D = possibili sostituti (mostrate
+  ASSISTENZA/GETTONE (4 ruoli)/CENTRALINO (1-2 slot, turno dalla colonna B)/
+  USCITA MEZZI (saltato); niente fasce nel parser, solo il testo del foglio
+  in `SlotPiano.descrizione` (dal 2026-12-10, vedi "Piano turni: niente
+  fasce preimpostate"); colonna C = titolare di turno, colonna D = possibili sostituti (mostrate
   affiancate nel dettaglio), entrambe vuote = buco. UI: calendario col
   pallino per fascia sui giorni con buchi, dettaglio equipaggi per blocco al
   tap (card in sequenza operativa fissa richiesta dall'utente: H24 m/p,
@@ -1766,7 +1768,9 @@ Actions (`build-android.yml`) usa `flutter build apk`.
   ruolo in coda al valore mostrato (es. `"18:30 - 23:30 Terzo"` invece di
   `"18:30 - 23:30"`); stesso bug per l'orario del centralino (riga sotto il
   titolo). Ora entrambi leggono solo `testo(r + 1, 0)`/`testo(r + 2, 0)` —
-  colonna B non viene mai letta dal parser, in nessun punto. Nuovo gruppo di
+  colonna B non viene mai letta dal parser, in nessun punto (superato: dal
+  2026-10-22 per le righe "SOC/ALL", dal 2026-12-10 per il turno del
+  centralino; mai per descrizione e orario). Nuovo gruppo di
   test "Foglio reale" in `piano_mensile_test.dart`: riproduce cella per
   cella un vero foglio "SERA/NOTTE" fornito dall'utente (colonna B compresa,
   con le etichette di ruolo), non solo frammenti sintetici minimi come gli
@@ -2716,7 +2720,8 @@ Actions (`build-android.yml`) usa `flutter build apk`.
   2026-10-22)**: richiesta esplicita — un blocco (assistenza o turno) può
   avere più di 4 persone: dopo le righe AUT/CAP/SOC/ALL possono seguire una
   o più righe con etichetta "SOC/ALL" in colonna B, ognuna una possibile
-  persona in più. È l'unico punto in cui il parser legge la colonna B, e
+  persona in più. È l'unico punto in cui il parser legge la colonna B
+  (fino al 2026-12-10, poi anche il turno del centralino), e
   riconosce **solo** "SOC/ALL" (spazi tollerati), non le altre etichette:
   un blocco successivo attaccato senza riga vuota inizia con "AUT" e non va
   assorbito; anche una riga col titolo di un altro blocco in colonna A
@@ -3255,6 +3260,47 @@ Actions (`build-android.yml`) usa `flutter build apk`.
     BOM, CRLF, numeri con la virgola, celle tra virgolette, valori non più
     validi vuoti, nessun servizio). Web in Chromium: il file condiviso ha
     la riga del servizio con sesso, età e colore.
+- **Piano turni: niente fasce preimpostate (2026-12-10)**: richiesta
+  esplicita, "togli i preset di sera e notte e leggi tutto quello che dice
+  il file", poi "nel parse voglio togliere le fasce preimpostate, voglio
+  solo i dati provenienti dal foglio". Caso trovato dall'utente nel foglio
+  di dicembre 2026: in `MER 9` un terzo blocco H24 sotto SERA e NOTTE, con
+  `CVB` in colonna A al posto della fascia e orario `20:00 - 06:00`. Il
+  parser non trovava MATT/POM/SER/NOT e usava il default della scheda
+  (mattina se "DIURNO", sera altrimenti): la card diceva "H24 · Sera",
+  l'evento "CVS (sera)", e il blocco finiva tra quelli di sera.
+  - **Parser senza fasce**: tolto `FasciaPiano` (e in React `FasciaPiano`,
+    `FASCE_PIANO`, `ETICHETTA_FASCIA`) e il campo `fascia` di `SlotPiano`.
+    Il turno è solo testo del foglio, in `SlotPiano.descrizione`: per i
+    blocchi a 4 ruoli la seconda riga in colonna A ("SERA", "CVB", il nome
+    dell'assistenza), per il centralino la colonna B della sua riga
+    ("MATTINA", "POMERIGGIO", "SERA"). "DIURNO" nel nome della scheda non
+    cambia più la lettura.
+  - **Centralino**: la prima riga è sempre uno slot; la seconda solo se in
+    colonna B ha un testo che non è l'etichetta di un ruolo (AUT, CAP, SOC,
+    ALL, SOC/ALL): nella diurna c'è "POMERIGGIO", nella serale "ALL".
+  - **UI (Flutter e React), scelte dell'utente**: testo come nel foglio
+    ("H24 · SERA", "H24 · CVB", solo "H24" se vuoto; evento "CVS (SERA)",
+    "CVS (CVB)"; etichetta di riga del centralino "MATTINA", o
+    "Centralino" se vuota). Colori e ordine li decide la schermata dalla
+    parola scritta (`_parola` in `piano_turni_screen.dart`, `parola` in
+    `schermate/piano/aspetto.ts`, stesse parole di prima: MATT/POM/SER/NOT):
+    giallo, arancio, verde, blu come prima, grigio `#9E9E9E` per tutto il
+    resto, con la voce "Altro" in legenda solo nei mesi che ne hanno. Un H24
+    grigio va dopo l'H24 di notte, un H12 grigio con quelli di sera/notte.
+    Nel nome del file `.ics` l'etichetta tiene solo `[A-Za-z0-9_-]`,
+    perché è testo libero del foglio.
+  - **Cache**: non scrive più `fascia`; le cache vecchie si leggono
+    ignorandola (il centralino lì ha la descrizione vuota fino al refresh).
+    La cache è condivisa sul web con la versione Flutter già pubblicata,
+    che non trova `fascia`, la tratta come assente e riscarica.
+  - **Verificato**: `flutter test` (caso CVB con le celle vere, centralino
+    con i turni in colonna B, NOTTE su scheda diurna, colonna B vuota),
+    `npm test` (stessi casi più `aspetto.test.ts` per titoli, eventi,
+    colori e ordine). Parser e schermata React provati sui fogli veri di
+    agosto, novembre e dicembre 2026: stessi colori e stesso ordine di
+    prima, testo come nel foglio, il CVB del 9 dicembre grigio dopo la
+    notte.
 
 ---
 
