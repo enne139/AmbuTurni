@@ -24,6 +24,10 @@
 //     testo che non è un ruolo ("POMERIGGIO" sì, "ALL" no). L'orario è
 //     nella riga sotto il titolo (con due turni i due intervalli separati
 //     da "/", es. "8:30 - 13:30/13:30 - 18:30").
+//   * Blocco senza titolo: colonna A vuota sulla riga che in colonna B ha
+//     "AUT". Nei fogli veri sono turni compilati a metà o annullati: con
+//     almeno un nome si legge come gli altri, con [SlotPiano.macro] vuota, e
+//     la UI lo segnala come da sistemare; senza nomi è spazio predisposto.
 //   * USCITA MEZZI: blocco fisso da saltare (6 righe).
 // - Colonna B su ogni riga: l'etichetta del ruolo (AUT/CAP/SOC/ALL), non
 //   letta per i 4 ruoli base — il ruolo si ricava dalla posizione della
@@ -67,7 +71,7 @@ class SlotPiano {
   /// macro e descrizione (es. due ambulanze H12 al mattino) restano equipaggi
   /// distinti nel dettaglio, invece di mescolare i ruoli.
   final int blocco;
-  final String macro; // H12 / H24 / ASSISTENZA / GETTONE
+  final String macro; // H12 / H24 / ASSISTENZA / GETTONE, vuota = senza titolo
   final RuoloPiano ruolo;
   final String titolare;
   final String sostituti;
@@ -98,7 +102,14 @@ class SlotPiano {
     this.descrizione = '',
   });
 
-  bool get buco => !postoLibero && titolare.isEmpty && sostituti.isEmpty;
+  /// Buco = nessuno in un ruolo da coprire. Non nei blocchi senza titolo:
+  /// lì il segnale è "da sistemare" per tutto il blocco (non si sa nemmeno
+  /// che turno sia), e i pallini dei buchi lo ripeterebbero.
+  bool get buco =>
+      !postoLibero && !senzaTitolo && titolare.isEmpty && sostituti.isEmpty;
+
+  /// Blocco con i nomi ma senza titolo nel foglio: da sistemare nel foglio.
+  bool get senzaTitolo => macro.isEmpty;
 
   /// Riga aggiuntiva senza nessuno: posto disponibile, non un buco.
   bool get postoLibero =>
@@ -408,7 +419,11 @@ int _parseFoglio(
       r += 6;
       continue;
     }
-    if (!_macroBlocchi.contains(valA)) {
+    // Blocco senza titolo: colonna A vuota, ma è la riga dell'Autista. Nei
+    // fogli veri (es. GIO 10 dicembre 2026) sono turni compilati a metà o
+    // annullati, che prima sparivano: si leggono con macro vuota.
+    final senzaTitolo = valA.isEmpty && testo(r, 1).toUpperCase() == 'AUT';
+    if (!_macroBlocchi.contains(valA) && !senzaTitolo) {
       r++;
       continue;
     }
@@ -469,9 +484,10 @@ int _parseFoglio(
     }
     final righeBlocco = 4 + aggiuntive;
 
-    if (valA == 'ASSISTENZA' || valA == 'GETTONE') {
+    if (valA == 'ASSISTENZA' || valA == 'GETTONE' || senzaTitolo) {
       // Blocco template mai compilato (né descrizione né nomi): non è un
-      // buco da segnalare, è solo spazio predisposto nel foglio.
+      // buco da segnalare, è solo spazio predisposto nel foglio. Ogni
+      // scheda ne ha due o tre senza titolo.
       final descrizioneVuota =
           descrizione.replaceAll(RegExp('[^A-Z0-9]'), '').isEmpty;
       final nessunNome =

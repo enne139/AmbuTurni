@@ -20,6 +20,10 @@ import { leggiXlsx, type Foglio } from './xlsx'
 //     "SERA"); la seconda è un secondo turno se in colonna B ha un testo che
 //     non è un ruolo ("POMERIGGIO" sì, "ALL" no). L'orario è nella riga
 //     sotto il titolo, con due turni i due intervalli separati da "/";
+//   * blocco senza titolo: colonna A vuota sulla riga che in colonna B ha
+//     "AUT". Nei fogli veri sono turni compilati a metà o annullati: con
+//     almeno un nome si legge come gli altri, con macro vuota, e la UI lo
+//     segnala come da sistemare; senza nomi è spazio predisposto;
 //   * USCITA MEZZI: blocco fisso di 6 righe da saltare.
 // - Colonna C: chi è di turno; D: possibili sostituti (entrambe vuote =
 //   buco); I: nota della riga.
@@ -45,7 +49,7 @@ export interface SlotPiano {
    * turno restano equipaggi distinti invece di mescolare i ruoli.
    */
   blocco: number
-  /** H12 / H24 / ASSISTENZA / GETTONE (il centralino ha H24). */
+  /** H12 / H24 / ASSISTENZA / GETTONE (il centralino ha H24); vuota = blocco senza titolo nel foglio. */
   macro: string
   ruolo: RuoloPiano
   titolare: string
@@ -66,8 +70,14 @@ export interface SlotPiano {
 
 /** Riga aggiuntiva senza nessuno: un posto disponibile, non un buco. */
 export const postoLibero = (s: SlotPiano) => s.ruolo === 'aggiuntivo' && !s.titolare && !s.sostituti
-/** Né titolare né sostituti (un giorno con solo il sostituto non è scoperto). */
-export const buco = (s: SlotPiano) => !postoLibero(s) && !s.titolare && !s.sostituti
+/** Blocco con i nomi ma senza titolo nel foglio: da sistemare nel foglio. */
+export const senzaTitolo = (s: SlotPiano) => s.macro === ''
+/**
+ * Né titolare né sostituti (un giorno con solo il sostituto non è scoperto).
+ * Non nei blocchi senza titolo: lì il segnale è "da sistemare" per tutto il
+ * blocco, e i pallini dei buchi lo ripeterebbero.
+ */
+export const buco = (s: SlotPiano) => !postoLibero(s) && !senzaTitolo(s) && !s.titolare && !s.sostituti
 export const assistenza = (s: SlotPiano) => s.macro === 'ASSISTENZA' || s.macro === 'GETTONE'
 
 /** Inizio e fine dall'orario; ":" o "." e il trattino lungo di Google Sheets. */
@@ -275,7 +285,11 @@ function leggiScheda(foglio: Foglio, giorno: number, bloccoIniziale: number, slo
       r += 6
       continue
     }
-    if (!MACRO_BLOCCHI.has(valA)) {
+    // Blocco senza titolo: colonna A vuota, ma è la riga dell'Autista. Nei
+    // fogli veri (per esempio GIO 10 dicembre 2026) sono turni compilati a
+    // metà o annullati, che prima sparivano: si leggono con macro vuota.
+    const bloccoSenzaTitolo = valA === '' && testo(r, 1).toUpperCase() === 'AUT'
+    if (!MACRO_BLOCCHI.has(valA) && !bloccoSenzaTitolo) {
       r++
       continue
     }
@@ -307,7 +321,8 @@ function leggiScheda(foglio: Foglio, giorno: number, bloccoIniziale: number, slo
     }
     const righeBlocco = 4 + aggiuntive
 
-    if (valA === 'ASSISTENZA' || valA === 'GETTONE') {
+    // Senza descrizione né nomi è spazio predisposto: ogni scheda ne ha due o tre senza titolo.
+    if (valA === 'ASSISTENZA' || valA === 'GETTONE' || bloccoSenzaTitolo) {
       const descrizioneVuota = descrizione.replace(/[^A-Z0-9]/g, '') === ''
       const nessunNome = Array.from({ length: righeBlocco }, (_, i) => r + i).every(rigaVuota)
       if (descrizioneVuota && nessunNome) {

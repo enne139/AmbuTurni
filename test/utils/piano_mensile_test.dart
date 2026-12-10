@@ -378,6 +378,42 @@ void main() {
     });
   });
 
+  group('Blocchi senza titolo', () {
+    test('con i nomi si leggono, senza buchi; il nome conta come in servizio', () {
+      // Caso vero (GIO 10, dicembre 2026): nomi nel terzo blocco con la
+      // colonna A vuota. Prima sparivano.
+      final excel = base('GIO 10', dataB2: '01/12/2026');
+      for (final (cella, valore) in [
+        ('B16', 'AUT'), ('C16', 'ARRIGONI FAB'),
+        ('B17', 'CAP'),
+        ('B18', 'SOC'), ('C18', 'TOSI MAS'),
+        ('A19', '0'), ('B19', 'ALL'),
+      ]) {
+        scrivi(excel, 'GIO 10', cella, valore);
+      }
+      final piano = parsa(excel);
+      final slots = piano.delGiorno(10);
+      expect(slots, hasLength(4));
+      expect(slots.every((s) => s.senzaTitolo && s.macro.isEmpty), isTrue);
+      expect(slots.map((s) => s.titolare), ['ARRIGONI FAB', '', 'TOSI MAS', '']);
+      // Il segnale è "da sistemare" per il blocco, non i buchi dei ruoli.
+      expect(piano.buchiDelGiorno(10), isEmpty);
+      expect(piano.giorniInServizio('arrigoni'), {10});
+    });
+
+    test('senza nomi è spazio predisposto; serve AUT in colonna B', () {
+      final vuoto = base('LUN 1');
+      scrivi(vuoto, 'LUN 1', 'B16', 'AUT');
+      scrivi(vuoto, 'LUN 1', 'B17', 'CAP');
+      scrivi(vuoto, 'LUN 1', 'I16', 'nota');
+      expect(parsa(vuoto).delGiorno(1), isEmpty);
+
+      final senzaAut = base('LUN 1');
+      scrivi(senzaAut, 'LUN 1', 'C16', 'Rossi');
+      expect(parsa(senzaAut).delGiorno(1), isEmpty);
+    });
+  });
+
   group('Assistenze e gettoni', () {
     test('blocco template (senza descrizione né nomi) ignorato', () {
       final excel = base('LUN 1');

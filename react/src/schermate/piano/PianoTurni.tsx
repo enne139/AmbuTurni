@@ -43,7 +43,7 @@ import { useNavigate } from 'react-router'
 import { messaggio, useDialoghi } from '../../componenti/Dialoghi'
 import { Caricamento, Pagina } from '../../componenti/Pagina'
 import { generaIcs, type EventoCalendario } from '../../piano/calendarioIcs'
-import { assistenza, buco, ETICHETTA_RUOLO, orarioParsed, RUOLI_PIANO, type PianoMensile, type SlotPiano } from '../../piano/pianoMensile'
+import { assistenza, buco, ETICHETTA_RUOLO, orarioParsed, RUOLI_PIANO, senzaTitolo, type PianoMensile, type SlotPiano } from '../../piano/pianoMensile'
 import { salvaCalendario } from '../../piano/salvaCalendario'
 import {
   apriFoglioSalvato,
@@ -294,9 +294,11 @@ function Calendario({ p, piano }: { p: StatoPiano; piano: PianoMensile }) {
   const giorniConNome = piano.giorniInServizio(p.nomeCercato)
   const nome = p.nomeCercato.trim()
   // Turni grigi, senza mattina/pomeriggio/sera/notte nel foglio (assistenze e gettoni hanno già il loro colore).
-  const conTurniSenzaFascia = Array.from({ length: piano.giorniNelMese }, (_, i) => piano.delGiorno(i + 1)).some((g) =>
-    g.some((s) => !assistenza(s) && parola(s) === null),
-  )
+  const giorniMese = Array.from({ length: piano.giorniNelMese }, (_, i) => piano.delGiorno(i + 1))
+  const conTurniSenzaFascia = giorniMese.some((g) => g.some((s) => !assistenza(s) && parola(s) === null))
+  // Blocchi con i nomi ma senza titolo nel foglio: qualcosa da sistemare nel foglio, da segnalare.
+  const daSistemare = (giorno: number) => piano.delGiorno(giorno).some(senzaTitolo)
+  const conDaSistemare = giorniMese.some((g) => g.some(senzaTitolo))
 
   /**
    * Tutti i turni del mese del nome cercato in un solo .ics, con la stessa
@@ -397,6 +399,12 @@ function Calendario({ p, piano }: { p: StatoPiano; piano: PianoMensile }) {
         {/* Il grigio solo nei mesi con turni senza fascia nel foglio: negli altri non corrisponderebbe a nulla. */}
         {conTurniSenzaFascia && <VoceLegenda colore={COLORE_ALTRO} testo="Altro" />}
         <VoceLegenda colore={COLORE_ASSISTENZA} testo="Assist./Gettone" />
+        {conDaSistemare && (
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.25, color: 'primary.main' }}>
+            <WarningAmber sx={{ fontSize: 11 }} />
+            <Typography sx={{ fontSize: 10 }}>Da sistemare</Typography>
+          </Box>
+        )}
         {/* Di chi sono i segnalini persona, che possono restare da una sessione passata. */}
         {nome && (
           <>
@@ -459,6 +467,8 @@ function Calendario({ p, piano }: { p: StatoPiano; piano: PianoMensile }) {
               </Box>
               {/* Nell'angolo e non fra i pallini, che dicono un'altra cosa (ruoli scoperti). */}
               {giorniConNome.has(giorno) && <Person sx={{ position: 'absolute', top: 2, right: 3, fontSize: 10, color: COLORE_NOME_CERCATO }} />}
+              {/* Nell'altro angolo: un blocco senza titolo nel foglio, da sistemare. */}
+              {daSistemare(giorno) && <WarningAmber sx={{ position: 'absolute', top: 2, left: 3, fontSize: 10, color: 'primary.main' }} />}
             </ButtonBase>
           )
         })}
@@ -472,6 +482,11 @@ function Calendario({ p, piano }: { p: StatoPiano; piano: PianoMensile }) {
         <Typography color={buchiGiorno.length ? 'primary' : 'text.secondary'} sx={{ fontSize: 13, fontWeight: buchiGiorno.length ? 600 : 400 }}>
           {buchiGiorno.length === 0 ? 'nessun buco' : buchiGiorno.length === 1 ? '1 buco' : `${buchiGiorno.length} buchi`}
         </Typography>
+        {daSistemare(p.giorno) && (
+          <Typography color="primary" sx={{ fontSize: 13, fontWeight: 600 }}>
+            · da sistemare
+          </Typography>
+        )}
       </Box>
       {slotsGiorno.length === 0 ? (
         <Typography color="text.disabled" sx={{ textAlign: 'center', fontSize: 13, py: 4 }}>
@@ -542,6 +557,13 @@ function CardBlocco({ piano, gruppo, esclusi, nomeCercato }: { piano: PianoMensi
           {primo.macro === 'ASSISTENZA' && primo.descrizione && (
             <Typography color="text.secondary" sx={{ fontSize: 12 }}>
               {primo.descrizione}
+            </Typography>
+          )}
+          {/* Nomi senza titolo né orario: forse compilato a metà o annullato, va guardato il foglio. */}
+          {senzaTitolo(primo) && (
+            <Typography color="primary" sx={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 0.5 }}>
+              <WarningAmber sx={{ fontSize: 14 }} />
+              Nel foglio manca il titolo del blocco: da sistemare
             </Typography>
           )}
         </Box>

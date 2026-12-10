@@ -79,6 +79,8 @@ String _titoloSlot(SlotPiano s) {
   if (s.ruolo == RuoloPiano.centralino) return _conFascia('Centralino', s);
   if (s.macro == 'ASSISTENZA') return 'Assistenza';
   if (s.macro == 'GETTONE') return 'Gettone';
+  // Il foglio non dà un titolo: lo dice la card, non se ne inventa uno.
+  if (s.senzaTitolo) return _conFascia('Senza titolo', s);
   return _conFascia(s.macro, s);
 }
 
@@ -791,6 +793,14 @@ class _PianoTurniScreenState extends State<PianoTurniScreen>
                   fontWeight: buchiGiorno.isEmpty ? FontWeight.normal : FontWeight.w600,
                 ),
               ),
+              // Blocco senza titolo nel foglio: va detto anche qui, i buchi
+              // non lo contano.
+              if (slotsGiorno.any((s) => s.senzaTitolo))
+                const Text(
+                  ' · da sistemare',
+                  style: TextStyle(
+                      color: kPrimary, fontSize: 13, fontWeight: FontWeight.w600),
+                ),
             ],
           ),
         ),
@@ -876,6 +886,16 @@ class _PianoTurniScreenState extends State<PianoTurniScreen>
     return false;
   }
 
+  /// Il mese ha almeno un blocco con i nomi ma senza titolo nel foglio.
+  bool _haBlocchiDaSistemare() {
+    final piano = _piano;
+    if (piano == null) return false;
+    for (var g = 1; g <= piano.giorniNelMese; g++) {
+      if (piano.delGiorno(g).any((s) => s.senzaTitolo)) return true;
+    }
+    return false;
+  }
+
   Widget _legenda() {
     Widget voce(Color colore, String testo) => Row(
           mainAxisSize: MainAxisSize.min,
@@ -902,6 +922,17 @@ class _PianoTurniScreenState extends State<PianoTurniScreen>
           // negli altri sarebbe una voce che non corrisponde a nulla.
           if (_haTurniSenzaFascia()) voce(_coloreAltro, 'Altro'),
           voce(_coloreAssistenza, 'Assist./Gettone'),
+          // Blocchi con i nomi ma senza titolo nel foglio: la voce spiega il
+          // triangolo nell'angolo dei giorni.
+          if (_haBlocchiDaSistemare())
+            const Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.warning_amber, size: 10, color: kPrimary),
+                SizedBox(width: 2),
+                Text('Da sistemare', style: TextStyle(color: kPrimary, fontSize: 10)),
+              ],
+            ),
           // Voce col nome cercato: dice a colpo d'occhio di chi sono i
           // segnalini persona (che possono restare da una sessione passata).
           if (_nomeCercato.trim().isNotEmpty)
@@ -1053,6 +1084,14 @@ class _PianoTurniScreenState extends State<PianoTurniScreen>
                   right: 3,
                   child: Icon(Icons.person, size: 9, color: _coloreNomeCercato),
                 ),
+              // Nell'altro angolo: un blocco senza titolo nel foglio, da
+              // sistemare (i pallini dei buchi non lo contano).
+              if (piano.delGiorno(giorno).any((s) => s.senzaTitolo))
+                const Positioned(
+                  top: 2,
+                  left: 3,
+                  child: Icon(Icons.warning_amber, size: 9, color: kPrimary),
+                ),
             ],
           ),
         ),
@@ -1139,6 +1178,7 @@ class _PianoTurniScreenState extends State<PianoTurniScreen>
     if (primo.ruolo == RuoloPiano.centralino) return 'Centralino';
     if (primo.macro == 'ASSISTENZA') return 'Assistenza';
     if (primo.macro == 'GETTONE') return 'Gettone';
+    if (primo.senzaTitolo) return _conFascia('Senza titolo', primo);
     return _conFascia(primo.macro, primo);
   }
 
@@ -1367,6 +1407,21 @@ class _PianoTurniScreenState extends State<PianoTurniScreen>
                         Text(
                           primo.descrizione,
                           style: TextStyle(color: coloreTesto(context, 0.7), fontSize: 12),
+                        ),
+                      // Nomi senza titolo né orario: forse compilato a metà
+                      // o annullato, va guardato il foglio.
+                      if (primo.senzaTitolo)
+                        const Row(
+                          children: [
+                            Icon(Icons.warning_amber, size: 14, color: kPrimary),
+                            SizedBox(width: 4),
+                            Flexible(
+                              child: Text(
+                                'Nel foglio manca il titolo del blocco: da sistemare',
+                                style: TextStyle(color: kPrimary, fontSize: 12),
+                              ),
+                            ),
+                          ],
                         ),
                     ],
                   ),

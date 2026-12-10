@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buco, PianoMensile, parsePianoMensile, postoLibero, type SlotPiano } from './pianoMensile'
+import { buco, PianoMensile, parsePianoMensile, postoLibero, senzaTitolo, type SlotPiano } from './pianoMensile'
 import { creaXlsx, type Celle } from './xlsxDiProva'
 import { leggiXlsx } from './xlsx'
 
@@ -100,6 +100,29 @@ describe('persone aggiuntive (SOC/ALL)', () => {
     expect(slots).toHaveLength(8)
     expect(slots[4].macro).toBe('H12')
     expect(slots[4].titolare).toBe('Neri')
+  })
+})
+
+describe('blocchi senza titolo', () => {
+  it('con i nomi si leggono, da sistemare e senza buchi; il nome conta come in servizio', () => {
+    // Caso vero (GIO 10, dicembre 2026): nomi nel terzo blocco, colonna A vuota.
+    const p = parsa({
+      'GIO 10': { B2: '01/12/2026', B16: 'AUT', C16: 'ARRIGONI FAB', B17: 'CAP', B18: 'SOC', C18: 'TOSI MAS', A19: 0, B19: 'ALL' },
+    })
+    const slots = p.delGiorno(10)
+    expect(slots.map((s) => [s.macro, s.ruolo, s.titolare])).toEqual([
+      ['', 'autista', 'ARRIGONI FAB'],
+      ['', 'cs', ''],
+      ['', 'terzo', 'TOSI MAS'],
+      ['', 'quarto', ''],
+    ])
+    expect(slots.every(senzaTitolo)).toBe(true)
+    expect(p.buchiDelGiorno(10)).toHaveLength(0)
+    expect(p.giorniInServizio('arrigoni')).toEqual(new Set([10]))
+  })
+  it('senza nomi sono spazio predisposto; AUT in colonna B serve', () => {
+    expect(parsa(base({ B16: 'AUT', B17: 'CAP', B18: 'SOC', A19: 0, B19: 'ALL', I16: 'nota' })).delGiorno(1)).toHaveLength(0)
+    expect(parsa(base({ C16: 'Rossi' })).delGiorno(1)).toHaveLength(0)
   })
 })
 

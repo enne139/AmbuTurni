@@ -27,6 +27,10 @@ describe('testo del foglio', () => {
     const vuoto = slot({})
     expect([titoloBlocco([vuoto]), etichettaEvento(vuoto)]).toEqual(['H24', 'altro'])
   })
+  it('blocco senza titolo: "Senza titolo", grigio', () => {
+    const s = slot({ macro: '' })
+    expect([titoloBlocco([s]), titoloSlot(s), etichettaEvento(s), colorePerSlot(s)]).toEqual(['Senza titolo', 'Senza titolo', 'altro', COLORE_ALTRO])
+  })
   it('centralino: il turno di colonna B, o "Centralino"', () => {
     const mattina = slot({ ruolo: 'centralino', descrizione: 'MATTINA' })
     expect([titoloSlot(mattina), etichettaCentralino(mattina), etichettaEvento(mattina)]).toEqual(['Centralino · MATTINA', 'MATTINA', 'centralino'])

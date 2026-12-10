@@ -3301,6 +3301,33 @@ Actions (`build-android.yml`) usa `flutter build apk`.
     agosto, novembre e dicembre 2026: stessi colori e stesso ordine di
     prima, testo come nel foglio, il CVB del 9 dicembre grigio dopo la
     notte.
+- **Piano turni: blocchi senza titolo, da sistemare (2026-12-10)**:
+  richiesta esplicita ("se ci sono blocchi del genere voglio che mi mostri
+  che c'è qualcosa da sistemare"). Nei fogli veri ci sono blocchi con i
+  nomi ma senza titolo, descrizione né orario, sempre nel terzo blocco
+  della scheda: 5 da agosto a dicembre 2026, due annullati (GIO 8
+  ottobre con "annullata" in colonna D, SAB 17 ottobre con "ANNULLATA"
+  nelle note), tre senza indicazioni (GIO 15 ottobre, MAR 3 novembre,
+  GIO 10 dicembre). Prima il parser li saltava, perché riconosce i blocchi
+  dal titolo in colonna A.
+  - Parser: colonna A vuota sulla riga con "AUT" in colonna B = blocco
+    senza titolo, letto come un blocco a 4 ruoli (righe SOC/ALL comprese)
+    con `macro` vuota (`SlotPiano.senzaTitolo` / `senzaTitolo`). Senza
+    descrizione né nomi resta spazio predisposto, come le assistenze: ogni
+    scheda ne ha due o tre.
+  - Nessun buco nei blocchi senza titolo (`buco` li esclude): il segnale è
+    "da sistemare" per tutto il blocco, scelta dell'utente al posto dei
+    pallini. I nomi contano come in servizio con le regole di sempre (scelta
+    dell'utente); senza orario non entrano nell'export del calendario.
+  - UI (Flutter e React): card grigia "Senza titolo" con l'avviso "Nel
+    foglio manca il titolo del blocco: da sistemare", triangolo
+    `warning_amber`/`WarningAmber` rosso nell'angolo in alto a sinistra del
+    giorno (a destra c'è il segnalino persona), "· da sistemare" accanto al
+    conteggio dei buchi, voce "Da sistemare" in legenda solo nei mesi che ne
+    hanno. Card in fondo al giorno (priorità 11, "altro").
+  - **Verificato**: test Flutter e React sul caso GIO 10 con le celle vere
+    e sullo spazio predisposto; parser React sui fogli veri di agosto–
+    dicembre: escono esattamente i 5 blocchi, nient'altro cambia.
 
 ---
 

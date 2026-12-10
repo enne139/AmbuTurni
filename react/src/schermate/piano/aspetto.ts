@@ -1,4 +1,4 @@
-import type { SlotPiano } from '../../piano/pianoMensile'
+import { senzaTitolo, type SlotPiano } from '../../piano/pianoMensile'
 
 // Colori e titoli condivisi da calendario e ricerca del Piano turni, gli
 // stessi della versione Flutter.
@@ -57,6 +57,8 @@ export function titoloSlot(s: SlotPiano): string {
   if (s.ruolo === 'centralino') return conTurno('Centralino', s)
   if (s.macro === 'ASSISTENZA') return 'Assistenza'
   if (s.macro === 'GETTONE') return 'Gettone'
+  // Il foglio non dà un titolo: lo dice la card, non se ne inventa uno.
+  if (senzaTitolo(s)) return conTurno('Senza titolo', s)
   return conTurno(s.macro, s)
 }
 
@@ -65,6 +67,7 @@ export function titoloBlocco(gruppo: SlotPiano[]): string {
   if (primo.ruolo === 'centralino') return 'Centralino'
   if (primo.macro === 'ASSISTENZA') return 'Assistenza'
   if (primo.macro === 'GETTONE') return 'Gettone'
+  if (senzaTitolo(primo)) return conTurno('Senza titolo', primo)
   return conTurno(primo.macro, primo)
 }
 
