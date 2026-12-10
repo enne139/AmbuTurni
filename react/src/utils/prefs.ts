@@ -29,6 +29,8 @@ export const PREF = {
   turniVistaCalendario: 'turni_vista_calendario',
   assistenzeVistaCalendario: 'assistenze_vista_calendario',
   listaOspedaliVistaMappa: 'lista_ospedali_vista_mappa',
+  // Solo React: codice a barre della tessera ruotato in orizzontale (MostraTessera).
+  tessereOrizzontale: 'tessere_orizzontale',
 } as const
 
 export const BACKEND_URL_DEFAULT = 'https://ambuturni.maratuck.com/'

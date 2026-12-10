@@ -563,6 +563,36 @@ npm run build      # dist/, servita dall'immagine Docker alla radice
     Code 128 `AMBU-12345` ed EAN-13 `4006381333931` letti e col tipo
     giusto. **Da provare sul telefono**: Chrome Android (BarcodeDetector del
     browser) e iPhone (ZXing).
+- **Tessera più facile da leggere per il lettore (2026-12-10):** richiesta
+  dell'utente ("per facilitare la lettura del codice cosa possiamo fare");
+  scelte dell'utente tra le proposte: tutte e quattro.
+  - **Codice nitido** (`Codice.tsx`): prima il codice a barre era stirato
+    a tutta la larghezza (`preserveAspectRatio="none"` con larghezza 100%),
+    e i moduli cadevano su frazioni di pixel, sfumati e di spessore
+    irregolare. Ora JsBarcode disegna un'unità per modulo e la larghezza è
+    `misuraNitida` (`utils/tessere.ts`): il massimo numero intero di pixel
+    veri per modulo (`devicePixelRatio`) che sta nello spazio, con
+    `shape-rendering="crispEdges"`. Il QR si genera con `scale` intero e si
+    mostra a `pixelated`, lato = moduli × scala / dpr. Margini bianchi da
+    standard: 12 moduli per le barre (Code 128 ne chiede 10, EAN 11 e 7),
+    4 per il QR (prima 1). Il codice si misura sullo spazio libero
+    (ResizeObserver): QR sul lato più corto, barre alte il 40% dello
+    schermo.
+  - **Schermo intero** appena si apre la tessera (Fullscreen API, il tocco
+    sull'elenco vale come gesto dell'utente) e pulsante per entrare e
+    uscire; si esce lasciando la pagina. Su iPhone l'API non c'è.
+  - **Codice in orizzontale**: pulsante che ruota di 90° (CSS) codice e
+    valore, così le barre usano la lunghezza del telefono (moduli più che
+    doppi: Code 128 di 10 caratteri da 6 a 13 pixel veri su uno schermo
+    3x). Scelta ricordata in `tessere_orizzontale` (solo React, fuori dal
+    backup). Non per il QR.
+  - **Promemoria luminosità** sotto il codice: il browser non la può
+    alzare (Flutter lo faceva con screen_brightness).
+  - **Verificato** in Chromium headless su due telefoni simulati (390×844
+    a 3x, 412×915 a 2,625x): moduli interi (6, 13, 9, 18 pixel veri per
+    modulo; QR a rapporto 1), schermo intero attivo, e gli screenshot di
+    Code 128, EAN-13 e QR, in verticale e in orizzontale, letti tutti da
+    ZXing.
 - **Popup del browser:** `window.open` va chiamato dentro il clic; con
   contenuti che arrivano dopo (PDF dei comunicati) si apre prima una scheda
   vuota e poi le si cambia indirizzo.

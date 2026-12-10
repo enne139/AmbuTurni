@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { etichettaTipoTessera, tipoDaFormato, valoreValidoPerTipo } from './tessere'
+import { etichettaTipoTessera, misuraNitida, tipoDaFormato, valoreValidoPerTipo } from './tessere'
 
 // Stessi casi di test/utils/tessere_tipi_test.dart della versione Flutter.
 
@@ -22,3 +22,18 @@ describe('tessere', () => {
     expect(tipoDaFormato('pdf417')).toBeNull()
   })
 })
+
+describe('misuraNitida', () => {
+  it('ogni modulo occupa un numero intero di pixel veri', () => {
+    // 150 moduli in 358 px CSS su uno schermo a 3x: 1074 pixel veri, 7 per modulo.
+    expect(misuraNitida(150, 358, 3)).toEqual({ css: 350, pixelPerModulo: 7 })
+    // Schermo a 2,625x (molti Android): 7 pixel veri per modulo, misura CSS frazionaria ma esatta in pixel veri.
+    const m = misuraNitida(100, 300, 2.625)
+    expect(m.pixelPerModulo).toBe(7)
+    expect(m.css * 2.625).toBeCloseTo(700)
+  })
+  it('se non ci sta nemmeno a un pixel per modulo lo dice con 0', () => {
+    expect(misuraNitida(500, 100, 2)).toEqual({ css: 250, pixelPerModulo: 0 })
+  })
+})
+

@@ -42,3 +42,13 @@ export function tipoDaFormato(formato: string): string | null {
     default: return null
   }
 }
+
+/**
+ * Moduli interi in pixel veri: quanti ne stanno in `spazio` pixel CSS, almeno 1.
+ * Restituisce la misura in pixel CSS e il numero di pixel veri per modulo
+ * (0 se il codice non ci sta nemmeno a un pixel per modulo).
+ */
+export function misuraNitida(moduli: number, spazio: number, pixelRatio: number): { css: number; pixelPerModulo: number } {
+  const pixelPerModulo = Math.floor((spazio * pixelRatio) / moduli)
+  return { css: (moduli * Math.max(1, pixelPerModulo)) / pixelRatio, pixelPerModulo }
+}
