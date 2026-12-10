@@ -378,7 +378,7 @@ react/
     ├── utils/                format.ts (date/ore), prefs.ts (localStorage), file.ts,
     │                          backend.ts (API condivisa), geocoding.ts, comunicati.ts,
     │                          tessere.ts, installazione.ts (pulsante Installa, ios(),
-    │                          standalone())
+    │                          standalone()), rilevatoreCodici.ts (scanner delle tessere)
     └── test/dbMemoria.ts     database in memoria per i test in Node
 ```
 
@@ -530,6 +530,39 @@ npm run build      # dist/, servita dall'immagine Docker alla radice
     e nessuna copia. `/admin/` e `/api/` non diventano l'app, `/v1/` è
     Flutter con gli stessi dati, `/v2/impostazioni` porta a
     `/impostazioni`. `nginx -t` ok.
+- **Scanner delle tessere con ZXing dove il browser non legge i codici
+  (2026-12-10):** l'utente ha segnalato che in React lo scanner non
+  funzionava. React usava solo il `BarcodeDetector` del browser, che c'è
+  su Chrome per Android e macOS ma non su iPhone, Firefox e Chrome per
+  Windows e Linux: lì il pulsante "Scansiona il codice" non compariva.
+  Flutter web invece leggeva ovunque (mobile_scanner usa ZXing).
+  - `utils/rilevatoreCodici.ts`: `BarcodeDetector` del browser se c'è e
+    `getSupportedFormats()` non è vuoto (su Android senza Google Play
+    Services il costruttore c'è ma non legge niente); altrimenti la stessa
+    API dal pacchetto `barcode-detector` (ZXing-C++ in WebAssembly),
+    caricato con `import()` solo quando si apre la scansione (44 KB di JS
+    più un .wasm di 946 KB, 415 KB compresso).
+  - Il .wasm (`zxing-wasm/reader/zxing_reader.wasm?url`) lo serve l'app e
+    finisce nel precache: il pacchetto lo scaricherebbe da jsDelivr, e la
+    scansione non andrebbe offline. `zxing-wasm` è dipendenza diretta
+    alla stessa versione esatta che chiede `barcode-detector` (3.1.8):
+    `rilevatoreCodici.test.ts` controlla che coincidano, perché un .wasm
+    diverso dal suo JavaScript non funziona. Aggiornando
+    `barcode-detector`, aggiornare anche `zxing-wasm`.
+  - Niente elenco di formati: si cercano tutti, come mobile_scanner in
+    Flutter. Prima erano 7, e una tessera ITF, UPC o DataMatrix non si
+    leggeva mai. Un formato che l'app non sa disegnare lascia il tipo
+    scelto (`tipoDaFormato` dà null), come in Flutter.
+  - Il pulsante compare dove c'è la fotocamera (`getUserMedia`). Video a
+    1280 di larghezza se possibile, per le barre sottili dei codici 1D.
+    Corretto anche un difetto: chiudendo la scansione mentre il browser
+    chiedeva il permesso, la fotocamera restava accesa.
+  - **Verificato** in Chromium headless (senza `BarcodeDetector`, quindi
+    con ZXing) con una fotocamera finta (`--use-file-for-fake-video-capture`,
+    video .y4m fatto con ffmpeg da un codice disegnato con JsBarcode):
+    Code 128 `AMBU-12345` ed EAN-13 `4006381333931` letti e col tipo
+    giusto. **Da provare sul telefono**: Chrome Android (BarcodeDetector del
+    browser) e iPhone (ZXing).
 - **Popup del browser:** `window.open` va chiamato dentro il clic; con
   contenuti che arrivano dopo (PDF dei comunicati) si apre prima una scheda
   vuota e poi le si cambia indirizzo.

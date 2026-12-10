@@ -71,7 +71,7 @@ function Modulo({ titolo, tessera }: { titolo: string; tessera: Tessera | null }
           error={provato && erroreNome !== null}
           helperText={provato ? erroreNome : undefined}
         />
-        {/* Solo dove il browser sa leggere i codici dalla fotocamera. */}
+        {/* Solo dove il browser ha la fotocamera: il lettore dei codici c'è sempre (rilevatoreCodici.ts). */}
         {scansionePossibile() && (
           <Button variant="outlined" startIcon={<QrCodeScanner />} disabled={salvando} onClick={() => setScansione(true)}>
             Scansiona il codice

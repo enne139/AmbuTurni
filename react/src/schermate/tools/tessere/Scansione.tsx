@@ -1,24 +1,15 @@
 import Close from '@mui/icons-material/Close'
 import { Box, Dialog, IconButton, Toolbar, Typography } from '@mui/material'
 import { useEffect, useRef, useState } from 'react'
+import { creaRilevatore, type Rilevatore } from '../../../utils/rilevatoreCodici'
 import { tipoDaFormato } from '../../../utils/tessere'
 
-// Lettura del codice con la fotocamera (tessera_scan_screen.dart), con il
-// BarcodeDetector del browser (Chrome e WebView Android). Dove manca, il
-// pulsante non compare e il codice si digita.
+// Lettura del codice con la fotocamera (tessera_scan_screen.dart). Il
+// rilevatore è quello del browser o, dove manca, ZXing in WebAssembly
+// (utils/rilevatoreCodici.ts): il pulsante manca solo senza fotocamera, e
+// allora il codice si digita.
 
-interface CodiceLetto {
-  rawValue: string
-  format: string
-}
-interface Rilevatore {
-  detect(sorgente: HTMLVideoElement): Promise<CodiceLetto[]>
-}
-type CostruttoreRilevatore = new (opzioni?: { formats: string[] }) => Rilevatore
-
-const costruttore = () => (window as unknown as { BarcodeDetector?: CostruttoreRilevatore }).BarcodeDetector
-
-export const scansionePossibile = () => costruttore() !== undefined && !!navigator.mediaDevices?.getUserMedia
+export const scansionePossibile = () => !!navigator.mediaDevices?.getUserMedia
 
 export function Scansione({ chiudi }: { chiudi: (esito: { valore: string; tipo: string | null } | null) => void }) {
   const video = useRef<HTMLVideoElement>(null)
@@ -28,14 +19,26 @@ export function Scansione({ chiudi }: { chiudi: (esito: { valore: string; tipo: 
     let flusso: MediaStream | null = null
     let attivo = true
     let timer = 0
-    const Costruttore = costruttore()
-    if (!Costruttore) return
-    const rilevatore = new Costruttore({ formats: ['qr_code', 'ean_13', 'ean_8', 'code_128', 'code_39', 'code_93', 'codabar'] })
+    let rilevatore: Rilevatore | null = null
 
     async function avvia() {
       try {
-        flusso = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } })
-        if (!attivo || !video.current) return
+        rilevatore = await creaRilevatore()
+      } catch {
+        setErrore('Non riesco a caricare il lettore dei codici. Riprova con la rete attiva.')
+        return
+      }
+      try {
+        // 1280 di larghezza se c'è: le barre sottili dei codici 1D a bassa
+        // risoluzione non si leggono.
+        const aperto = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 } } })
+        // Chiuso mentre si aspettava il permesso: la fotocamera va spenta
+        // subito, la pulizia è già passata.
+        if (!attivo || !video.current) {
+          aperto.getTracks().forEach((t) => t.stop())
+          return
+        }
+        flusso = aperto
         video.current.srcObject = flusso
         await video.current.play()
         cerca()
@@ -46,7 +49,7 @@ export function Scansione({ chiudi }: { chiudi: (esito: { valore: string; tipo: 
     // Un frame ogni 200 ms basta, e la prima lettura valida chiude.
     function cerca() {
       timer = window.setTimeout(async () => {
-        if (!attivo || !video.current) return
+        if (!attivo || !video.current || !rilevatore) return
         try {
           const letti = await rilevatore.detect(video.current)
           const buono = letti.find((c) => c.rawValue)
