@@ -13,7 +13,7 @@ import { ThemeProvider } from '@mui/material/styles'
 import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router'
 import AvvisoAggiornamento from './componenti/AvvisoAggiornamento'
-import { DialoghiProvider } from './componenti/Dialoghi'
+import { DialoghiProvider, useDialoghi } from './componenti/Dialoghi'
 import { ConBarraSchede } from './componenti/Pagina'
 import { Tutorial, type PassoTutorial } from './componenti/Tutorial'
 import { AnagraficheProvider } from './dati/Anagrafiche'
@@ -86,6 +86,7 @@ export default function App() {
           <StatoAppProvider>
             <AnagraficheProvider>
               <DialoghiProvider>
+                <AvvisoImportFlutter stato={avvio.db} />
                 {/* basename dal base di Vite: /v2 sul server, niente nell'APK. */}
                 <BrowserRouter basename={import.meta.env.BASE_URL.replace(/\/$/, '')}>
                   <Percorsi
@@ -103,6 +104,19 @@ export default function App() {
       <AvvisoAggiornamento />
     </ThemeProvider>
   )
+}
+
+/** Dopo l'import automatico dei dati della versione Flutter, al primo avvio, lo dice una volta. */
+function AvvisoImportFlutter({ stato }: { stato: StatoDb }) {
+  const { avvisa } = useDialoghi()
+  const detto = useRef(false)
+  useEffect(() => {
+    if (detto.current) return
+    detto.current = true
+    if (stato.importatoDaFlutter) avvisa('Ho portato qui i dati della versione precedente di AmbuTurni.')
+    else if (stato.erroreImportFlutter) avvisa(`${stato.erroreImportFlutter} Puoi importare un backup da Impostazioni.`)
+  }, [stato, avvisa])
+  return null
 }
 
 function Attesa() {

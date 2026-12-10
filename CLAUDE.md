@@ -60,9 +60,9 @@
 10. **Schema DB uguale nelle due versioni:** finché Flutter e React convivono,
    ogni cambiamento allo schema va fatto in tutte e due, con lo stesso numero
    di versione (`kVersioneDb` in Flutter, `VERSIONE_DB` + `MIGRAZIONI` in
-   `react/src/db/schema.ts`, salvato in `PRAGMA user_version`). L'APK React
-   dovrà aprire il database lasciato sul telefono dall'app Flutter, e i backup
-   JSON passano da un'app all'altra. Per il codice in `react/` valgono le
+   `react/src/db/schema.ts`, salvato in `PRAGMA user_version`). Sul web React
+   copia il database lasciato da Flutter nello stesso browser (vedi "Import
+   dalla versione Flutter web"), e i backup JSON passano da un'app all'altra. Per il codice in `react/` valgono le
    stesse regole: commenti in italiano, test (`npm test`), `npx tsc -b` e
    `npx oxlint` senza errori, prova manuale dell'utente prima del commit.
 
@@ -308,8 +308,10 @@ assets/icon/                        sorgenti icona app (SVG + PNG 1024×1024), v
 
 ## Riscrittura React (`react/`)
 
-Obiettivo: sostituire Flutter con un solo codice React per web (PWA
-installabile e offline) e Android (APK con Capacitor). Si procede per tappe;
+Obiettivo: sostituire Flutter con la web app React (PWA installabile e
+offline), anche su Android. Niente APK con Capacitor (scelta dell'utente del
+2026-12-10: installare APK diventerà complicato); chi usa l'APK Flutter passa
+alla web app con export e import del backup. Si procede per tappe;
 il piano e il registro stanno nel secondo cervello dell'utente, non qui.
 Finché la riscrittura non arriva alla parità, Flutter resta la versione
 pubblicata e le release continuano come prima.
@@ -337,7 +339,9 @@ react/
     │   │                      MIGRAZIONI (dalla v21), campi iniziali dei servizi
     │   ├── motore.ts         parte sincrona: preparaDatabase (schema/migrazioni via
     │   │                      PRAGMA user_version), query, esegui, blocco (transazione)
-    │   ├── worker.ts         SQLite nel Web Worker, file su OPFS (VFS opfs-sahpool)
+    │   ├── worker.ts         SQLite nel Web Worker, file su OPFS (VFS opfs-sahpool);
+    │   │                      messaggi uno alla volta, import dalla versione Flutter
+    │   ├── datiFlutter.ts    legge il database della versione Flutter web da IndexedDB
     │   ├── client.ts         `db`: interfaccia Db asincrona che parla col worker
     │   └── tipi.ts           Db, Riga, Valore, Istruzione
     ├── backup/
@@ -415,7 +419,7 @@ npm run build      # dist/, servita dall'immagine Docker sotto /v2/
   toccano. Manifest chiamato `manifest.json` perché nginx non conosce
   `.webmanifest`. Vite mette l'hash nei nomi dei file: in `nginx.conf`
   `/v2/assets/` ha cache lunga `immutable` (sicura, al contrario di Flutter),
-  il resto di `/v2/` `no-cache`. Per l'APK si costruirà con `--base=./`.
+  il resto di `/v2/` `no-cache`.
 - **Aggiornamenti con conferma:** `registerType: 'prompt'`, l'utente preme
   Aggiorna; un ricaricamento automatico farebbe perdere un modulo a metà.
 - **Stato che sopravvive al cambio di scheda:** in Flutter le schede restano
@@ -446,6 +450,37 @@ npm run build      # dist/, servita dall'immagine Docker sotto /v2/
   API, la sezione spiega Condividi > "Aggiungi alla schermata Home". Aperta
   come app, o senza evento (Firefox, già installata, WebView dell'APK), la
   sezione non compare.
+- **Import dalla versione Flutter web (2026-12-10):** Flutter
+  (`sqflite_common_ffi_web`, pacchetto Dart `sqlite3`) salva il file in
+  IndexedDB, database `sqflite_databases`: store `files` (`{name, length}`,
+  qui `/ambulanza_turni.db`) e store `blocks` (pezzi da 4096 byte con chiave
+  `[file, offset]`). IndexedDB e OPFS sono legati al dominio, non al
+  percorso, quindi React su `/v2/` li vede. `db/datiFlutter.ts` ricompone il
+  file e controlla intestazione SQLite e `user_version` (dalla v20 a
+  `VERSIONE_DB`); lo schema è lo stesso, quindi il file si copia così com'è
+  con `importDb` del pool.
+  - **Automatico solo al primo avvio** (il file OPFS non c'è ancora): chi ha
+    già usato React non perde i suoi dati. Se il file copiato non si apre si
+    riparte da un database vuoto. La pagina avvisa in tutti e due i casi.
+  - **Manuale da Impostazioni** (Backup, "Importa dalla versione
+    precedente", solo se i dati Flutter ci sono): conferma, poi sostituisce
+    tutto e ricarica la pagina; se il file nuovo non si apre rimette quello
+    di prima (`exportFile` prima dell'import).
+  - I dati di Flutter non si toccano: restano come copia di sicurezza.
+    IndexedDB si apre senza mai crearlo (`databases()` e transazione di
+    creazione annullata): un database vuoto creato da qui impedirebbe a
+    Flutter di creare i suoi store.
+  - Il worker ora esegue i messaggi uno alla volta (una coda di promesse):
+    `importDb` è asincrono, e nessuna query deve trovare il database chiuso
+    a metà sostituzione.
+  - Impostazioni avvisa se il browser non ha concesso la persistenza
+    (`navigator.storage.persisted()`; `persist()` si chiede all'avvio in
+    `App.tsx`).
+  - **Verificato**: `datiFlutter.test.ts` (ricomposizione, intestazione,
+    versioni) e Chromium headless con la vera build web di Flutter e React
+    sullo stesso dominio: file trovato (68 pezzi `ArrayBuffer`), import al
+    primo avvio, nessun import alla ricarica, import manuale, nessun
+    database IndexedDB creato in un browser senza Flutter.
 - **Popup del browser:** `window.open` va chiamato dentro il clic; con
   contenuti che arrivano dopo (PDF dei comunicati) si apre prima una scheda
   vuota e poi le si cambia indirizzo.

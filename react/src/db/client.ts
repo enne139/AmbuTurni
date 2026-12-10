@@ -48,3 +48,13 @@ export const db: Db = {
 export function statoDb(): Promise<StatoDb> {
   return invia<StatoDb>({ tipo: 'stato' })
 }
+
+/** true se in questo browser ci sono i dati della versione Flutter (stesso dominio). */
+export function datiFlutterPresenti(): Promise<boolean> {
+  return invia<boolean>({ tipo: 'flutterPresente' })
+}
+
+/** Sostituisce tutti i dati con quelli della versione Flutter salvati in questo browser. */
+export function importaDatiFlutter(): Promise<void> {
+  return invia<void>({ tipo: 'importaFlutter' })
+}

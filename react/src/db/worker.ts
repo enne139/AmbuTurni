@@ -1,11 +1,14 @@
 /// <reference lib="webworker" />
-import sqlite3InitModule, { type Database } from '@sqlite.org/sqlite-wasm'
+import sqlite3InitModule, { type Database, type SAHPoolUtil } from '@sqlite.org/sqlite-wasm'
+import { esisteDatabaseFlutter, leggiDatabaseFlutter } from './datiFlutter'
 import { blocco, esegui, preparaDatabase, query } from './motore'
 import type { Istruzione, Valore } from './tipi'
 
 // Il database vive in questo worker: l'API sincrona di SQLite Wasm e il
 // salvataggio su OPFS funzionano solo fuori dal thread principale. La pagina
-// gli parla per messaggi (client.ts), uno alla volta, nell'ordine di arrivo.
+// gli parla per messaggi (client.ts), uno alla volta, nell'ordine di arrivo:
+// un messaggio parte solo quando il precedente ha finito, così nessuna query
+// trova il database chiuso mentre l'import dalla versione Flutter lo sostituisce.
 
 /** Messaggi che la pagina manda al worker. */
 export type Richiesta =
@@ -13,6 +16,8 @@ export type Richiesta =
   | { id: number; tipo: 'query'; sql: string; params?: Valore[] }
   | { id: number; tipo: 'exec'; sql: string; params?: Valore[] }
   | { id: number; tipo: 'blocco'; istruzioni: Istruzione[]; tolleraErrori?: boolean }
+  | { id: number; tipo: 'flutterPresente' }
+  | { id: number; tipo: 'importaFlutter' }
 
 export type Risposta =
   | { id: number; ok: true; risultato: unknown }
@@ -22,12 +27,26 @@ export type Risposta =
 export interface StatoDb {
   /** false = database solo in memoria: i dati spariscono alla chiusura. */
   persistente: boolean
+  /** true se a questo avvio i dati sono stati presi dalla versione Flutter. */
+  importatoDaFlutter: boolean
+  /** Perché l'import automatico dalla versione Flutter non è riuscito. */
+  erroreImportFlutter: string | null
   versioneSqlite: string
 }
 
 const NOME_FILE = '/ambulanza_turni.db'
 
-async function apri(): Promise<{ db: Database; stato: StatoDb }> {
+interface DbAperto {
+  db: Database
+  stato: StatoDb
+  /** null se il database è solo in memoria. */
+  pool: SAHPoolUtil | null
+}
+
+const testoErrore = (e: unknown) => (e instanceof Error ? e.message : String(e))
+const erroreFlutter = (e: unknown) => `Non ho potuto importare il database della versione precedente: ${testoErrore(e)}.`
+
+async function apri(): Promise<DbAperto> {
   const sqlite3 = await sqlite3InitModule()
   const versioneSqlite = sqlite3.version.libVersion
   if (!('storage' in navigator) || typeof navigator.storage.getDirectory !== 'function') {
@@ -35,7 +54,7 @@ async function apri(): Promise<{ db: Database; stato: StatoDb }> {
     // pagina avvisa che i dati non restano.
     const db = new sqlite3.oo1.DB(':memory:', 'c')
     preparaDatabase(db)
-    return { db, stato: { persistente: false, versioneSqlite } }
+    return { db, pool: null, stato: { persistente: false, versioneSqlite, importatoDaFlutter: false, erroreImportFlutter: null } }
   }
   // VFS "opfs-sahpool" e non "opfs": non richiede gli header COOP/COEP
   // (cross-origin isolation), che romperebbero le mappe e le altre risorse
@@ -62,22 +81,92 @@ async function apri(): Promise<{ db: Database; stato: StatoDb }> {
       )
     }
   }
-  const db = new pool.OpfsSAHPoolDb(NOME_FILE)
-  preparaDatabase(db)
-  return { db, stato: { persistente: true, versioneSqlite } }
+  // Primo avvio in questo browser (il file non c'è ancora): se la versione
+  // Flutter ha lasciato i suoi dati in IndexedDB si parte da quelli, non da un
+  // database vuoto. Chi ha già usato questa versione non passa di qui: per lui
+  // c'è il pulsante in Impostazioni, che chiede conferma prima di sostituire.
+  let importatoDaFlutter = false
+  let erroreImportFlutter: string | null = null
+  if (!pool.getFileNames().includes(NOME_FILE)) {
+    try {
+      const dati = await leggiDatabaseFlutter()
+      if (dati !== null) {
+        await pool.importDb(NOME_FILE, dati)
+        importatoDaFlutter = true
+      }
+    } catch (e) {
+      erroreImportFlutter = erroreFlutter(e)
+    }
+  }
+  let db = new pool.OpfsSAHPoolDb(NOME_FILE)
+  try {
+    preparaDatabase(db)
+  } catch (e) {
+    if (!importatoDaFlutter) throw e
+    // Il file copiato non si apre: si riparte da un database vuoto, come se
+    // non ci fosse niente da importare, e la pagina lo dice.
+    db.close()
+    pool.unlink(NOME_FILE)
+    db = new pool.OpfsSAHPoolDb(NOME_FILE)
+    preparaDatabase(db)
+    importatoDaFlutter = false
+    erroreImportFlutter = erroreFlutter(e)
+  }
+  return { db, pool, stato: { persistente: true, versioneSqlite, importatoDaFlutter, erroreImportFlutter } }
+}
+
+/**
+ * Sostituisce tutti i dati con quelli della versione Flutter (pulsante in
+ * Impostazioni, dopo la conferma). Se il file nuovo non si apre, rimette
+ * quello di prima.
+ */
+async function importaDaFlutter(aperto: DbAperto): Promise<void> {
+  const { pool } = aperto
+  if (pool === null) throw new Error('Questo browser non può salvare i dati: importa un backup.')
+  let dati: Uint8Array | null
+  try {
+    dati = await leggiDatabaseFlutter()
+  } catch (e) {
+    throw new Error(erroreFlutter(e), { cause: e })
+  }
+  if (dati === null) throw new Error('In questo browser non ci sono dati della versione precedente.')
+  const prima = pool.exportFile(NOME_FILE)
+  aperto.db.close()
+  try {
+    await pool.importDb(NOME_FILE, dati)
+    aperto.db = new pool.OpfsSAHPoolDb(NOME_FILE)
+    preparaDatabase(aperto.db)
+  } catch (e) {
+    aperto.db.close()
+    await pool.importDb(NOME_FILE, prima)
+    aperto.db = new pool.OpfsSAHPoolDb(NOME_FILE)
+    preparaDatabase(aperto.db)
+    throw new Error(`${erroreFlutter(e)} Restano i dati di prima.`, { cause: e })
+  }
 }
 
 const pronto = apri()
+let coda: Promise<void> = Promise.resolve()
 
-self.onmessage = async (evento: MessageEvent<Richiesta>) => {
-  const richiesta = evento.data
+self.onmessage = (evento: MessageEvent<Richiesta>) => {
+  coda = coda.then(() => rispondi(evento.data))
+}
+
+async function rispondi(richiesta: Richiesta): Promise<void> {
   let risposta: Risposta
   try {
-    const { db, stato } = await pronto
+    const aperto = await pronto
+    const { db } = aperto
     let risultato: unknown
     switch (richiesta.tipo) {
       case 'stato':
-        risultato = stato
+        risultato = aperto.stato
+        break
+      case 'flutterPresente':
+        risultato = await esisteDatabaseFlutter()
+        break
+      case 'importaFlutter':
+        await importaDaFlutter(aperto)
         break
       case 'query':
         risultato = query(db, richiesta.sql, richiesta.params)
@@ -91,7 +180,7 @@ self.onmessage = async (evento: MessageEvent<Richiesta>) => {
     }
     risposta = { id: richiesta.id, ok: true, risultato }
   } catch (e) {
-    risposta = { id: richiesta.id, ok: false, errore: e instanceof Error ? e.message : String(e) }
+    risposta = { id: richiesta.id, ok: false, errore: testoErrore(e) }
   }
   self.postMessage(risposta)
 }

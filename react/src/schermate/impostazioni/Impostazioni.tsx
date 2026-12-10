@@ -4,6 +4,7 @@ import ChevronRight from '@mui/icons-material/ChevronRight'
 import CloudOutlined from '@mui/icons-material/CloudOutlined'
 import Download from '@mui/icons-material/Download'
 import HandymanOutlined from '@mui/icons-material/HandymanOutlined'
+import History from '@mui/icons-material/History'
 import HomeOutlined from '@mui/icons-material/HomeOutlined'
 import InstallMobileOutlined from '@mui/icons-material/InstallMobileOutlined'
 import IosShare from '@mui/icons-material/IosShare'
@@ -33,7 +34,7 @@ import {
   ToggleButtonGroup,
   Typography,
 } from '@mui/material'
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import { esportaBackup, importaBackup } from '../../backup/backup'
 import { esportaSemplificato, esportaServiziCsv } from '../../backup/esportazioni'
@@ -42,7 +43,7 @@ import { ModuloCambiaPassword, ModuloLogin } from '../../componenti/Accesso'
 import { messaggio, useDialoghi } from '../../componenti/Dialoghi'
 import { Pagina } from '../../componenti/Pagina'
 import { Sezione, SezioneApribile, SezioneLink } from '../../componenti/Sezione'
-import { db } from '../../db/client'
+import { datiFlutterPresenti, db, importaDatiFlutter } from '../../db/client'
 import type { StatoDb } from '../../db/worker'
 import { useAnagrafiche } from '../../dati/Anagrafiche'
 import { useDati } from '../../dati/DatiContext'
@@ -78,6 +79,7 @@ export default function Impostazioni(p: Props) {
             Questo browser non può salvare i dati: alla chiusura spariscono. Esporta un backup prima di uscire.
           </Alert>
         )}
+        {p.statoDb.persistente && <AvvisoSpazio />}
         <SezioneInstallazione />
         <SezioneBackup ricaricaPreferenze={p.ricaricaPreferenze} />
         <Divider sx={{ my: 1.5 }} />
@@ -122,10 +124,53 @@ export default function Impostazioni(p: Props) {
   )
 }
 
+/**
+ * Il browser può cancellare i dati quando resta senza spazio, se non ha
+ * concesso la persistenza (chiesta all'avvio in App.tsx). Per le app
+ * installate di solito la concede.
+ */
+function AvvisoSpazio() {
+  const [persistiti, setPersistiti] = useState<boolean | null>(null)
+  useEffect(() => {
+    navigator.storage?.persisted?.().then(setPersistiti, () => {})
+  }, [])
+  if (persistiti !== false) return null
+  return (
+    <Alert severity="info" sx={{ mx: 2, mb: 1 }}>
+      Il browser potrebbe cancellare i dati di AmbuTurni se resta senza spazio. Installa l'app ed esporta ogni tanto un
+      backup.
+    </Alert>
+  )
+}
+
 function SezioneBackup({ ricaricaPreferenze }: { ricaricaPreferenze: () => void }) {
   const { conferma, avvisa } = useDialoghi()
   const { datiCambiati } = useDati()
   const [occupato, setOccupato] = useState(false)
+  // Dati della versione Flutter nello stesso browser: al primo avvio si
+  // importano da soli, dopo solo da qui (sostituiscono tutto).
+  const [conFlutter, setConFlutter] = useState(false)
+  useEffect(() => {
+    datiFlutterPresenti().then(setConFlutter, () => {})
+  }, [])
+
+  async function importaFlutter() {
+    const ok = await conferma({
+      titolo: 'Importa dalla versione precedente',
+      testo:
+        "Sostituisce TUTTI i dati di questa versione con quelli della versione precedente salvati in questo browser. Se vuoi tenere quelli di adesso, prima esporta un backup.\n\nContinuare?",
+      conferma: 'Importa',
+      pericolo: true,
+    })
+    if (!ok) return
+    await lavoro(async () => {
+      await importaDatiFlutter()
+      // Tutto è cambiato sotto l'app (anagrafiche, liste, stato salvato):
+      // si riparte da capo come a un avvio.
+      location.reload()
+      return null
+    })
+  }
 
   async function lavoro(f: () => Promise<string | null>) {
     setOccupato(true)
@@ -214,6 +259,11 @@ function SezioneBackup({ ricaricaPreferenze }: { ricaricaPreferenze: () => void 
           >
             Esporta servizi in CSV (Excel)
           </Button>
+          {conFlutter && (
+            <Button variant="outlined" startIcon={<History />} sx={secondario} onClick={() => void importaFlutter()}>
+              Importa dalla versione precedente
+            </Button>
+          )}
         </Stack>
       )}
     </Sezione>
