@@ -1,7 +1,7 @@
 name: ambu_turni
 description: App per la gestione di turni e assistenze in ambulanza. Offline-first, Android/Windows/web, tema chiaro/scuro/sistema.
 publish_to: 'none'
-version: 1.27.0+48
+version: 1.28.0+49
 
 environment:
   sdk: '>=3.6.0 <4.0.0'
