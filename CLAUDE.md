@@ -9,11 +9,12 @@
 > backend di sincronizzazione dei dati dell'app (turni, persone,
 > assistenze... restano locali sul device, vedi Decisioni tecniche).
 >
-> **Dal 2026-12-08 è in corso una riscrittura in React** in `react/`, per
-> avere da un solo codice la web app installabile (PWA) e l'APK (con
-> Capacitor), al posto di Flutter. Nell'immagine Docker è servita sotto
-> `/v2/`, mentre la versione Flutter resta alla radice. Vedi la sezione
-> "Riscrittura React (`react/`)".
+> **Dal 2026-12-08 è in corso una riscrittura in React** in `react/`: la web
+> app installabile (PWA) prende il posto di Flutter, anche su Android (niente
+> APK Capacitor). Nell'immagine Docker React è alla radice dal 2026-12-10, la
+> versione Flutter resta per un po' su `/v1/`, e `/v2/` (dove stava React)
+> rimanda alla radice. L'APK resta Flutter. Vedi la sezione "Riscrittura
+> React (`react/`)".
 
 ---
 
@@ -291,14 +292,15 @@ backend/                            API Go+PostgreSQL dell'elenco condiviso ospe
                                      produzione il binario è incorporato nell'immagine web
 .github/workflows/build-web.yml      CI Docker versione web (build Flutter + backend Go + nginx,
                                      un'unica immagine — build-backend.yml è stato rimosso)
-Dockerfile                          build multi-stage: web Flutter + binario backend Go +
-                                     build React (react/, servita sotto /v2/) + nginx
+Dockerfile                          build multi-stage: web Flutter (su /v1/) + binario backend Go +
+                                     build React (react/, servita alla radice) + nginx
                                      (root: serve tutto il progetto, backend/ incluso)
 docker-entrypoint.sh                avvia backend Go in sottofondo + nginx in primo piano
 nginx.conf                          SPA fallback + cache statica + reverse proxy /api/ e
                                      /admin/ verso il backend Go + header X-Robots-Tag
                                      (sito non indicizzato, vedi Decisioni tecniche) +
-                                     /v2/ per la versione React (cache lunga su /v2/assets/)
+                                     React alla radice (cache lunga su /assets/), Flutter su
+                                     /v1/, /v2/ che rimanda alla radice
 react/                              riscrittura in React, vedi "Riscrittura React (react/)"
 windows/                            progetto CMake generato da flutter create --platforms windows
 assets/icon/                        sorgenti icona app (SVG + PNG 1024×1024), vedi sotto
@@ -327,9 +329,10 @@ Nell'immagine Docker lo stage di React copia anche `pubspec.yaml`.
 
 ```
 react/
-├── vite.config.ts            base /v2/, manifest PWA ("AmbuTurni v2", scope /v2/),
+├── vite.config.ts            base /, manifest PWA ("AmbuTurni", id e scope /, come Flutter),
 │                              cache offline Workbox, versione iniettata in __VERSIONE_APP__
-├── public/                   favicon e icone, copiate da web/
+├── public/                   favicon, icone e robots.txt copiati da web/; service worker
+│                              che tolgono i vecchi (flutter_service_worker.js, v2/sw.js)
 └── src/
     ├── main.tsx, App.tsx     avvio: apre il database, tema, router, barra delle schede
     ├── tema.ts               temi MUI chiaro/scuro, coloreDaHex (ARGB Flutter -> CSS),
@@ -383,11 +386,11 @@ react/
 
 ```bash
 npm install
-npm run dev        # http://localhost:5173/v2/
+npm run dev        # http://localhost:5173/
 npm test           # Vitest
 npx tsc -b         # controllo dei tipi
 npx oxlint         # lint
-npm run build      # dist/, servita dall'immagine Docker sotto /v2/
+npm run build      # dist/, servita dall'immagine Docker alla radice
 ```
 
 **Decisioni:**
@@ -414,12 +417,15 @@ npm run build      # dist/, servita dall'immagine Docker sotto /v2/
   prefisso `flutter.` e valore JSON, come le scrive Flutter sul web. Le due
   versioni stanno sullo stesso indirizzo, quindi React trova le preferenze
   già impostate in Flutter.
-- **Servita sotto `/v2/`:** service worker e manifest con scope `/v2/` e `id`
-  diverso, così le due versioni si installano come due app separate e non si
-  toccano. Manifest chiamato `manifest.json` perché nginx non conosce
+- **Servita alla radice (dal 2026-12-10; prima sotto `/v2/`):** manifest
+  con `id`, `scope` e `start_url` `/` e nome "AmbuTurni", cioè la stessa
+  identità del manifest Flutter (che non aveva `id`, quindi valeva il suo
+  `start_url`): le app installate dal sito diventano React senza
+  reinstallarle. Manifest chiamato `manifest.json` perché nginx non conosce
   `.webmanifest`. Vite mette l'hash nei nomi dei file: in `nginx.conf`
-  `/v2/assets/` ha cache lunga `immutable` (sicura, al contrario di Flutter),
-  il resto di `/v2/` `no-cache`.
+  `/assets/` ha cache lunga `immutable` (sicura, al contrario di Flutter),
+  il resto `no-cache`. Dettagli del passaggio in "React alla radice,
+  Flutter su /v1/".
 - **Aggiornamenti con conferma:** `registerType: 'prompt'`, l'utente preme
   Aggiorna; un ricaricamento automatico farebbe perdere un modulo a metà.
 - **Stato che sopravvive al cambio di scheda:** in Flutter le schede restano
@@ -455,7 +461,8 @@ npm run build      # dist/, servita dall'immagine Docker sotto /v2/
   IndexedDB, database `sqflite_databases`: store `files` (`{name, length}`,
   qui `/ambulanza_turni.db`) e store `blocks` (pezzi da 4096 byte con chiave
   `[file, offset]`). IndexedDB e OPFS sono legati al dominio, non al
-  percorso, quindi React su `/v2/` li vede. `db/datiFlutter.ts` ricompone il
+  percorso, quindi React li vede (prima da `/v2/`, ora dalla radice).
+  `db/datiFlutter.ts` ricompone il
   file e controlla intestazione SQLite e `user_version` (dalla v20 a
   `VERSIONE_DB`); lo schema è lo stesso, quindi il file si copia così com'è
   con `importDb` del pool.
@@ -466,6 +473,10 @@ npm run build      # dist/, servita dall'immagine Docker sotto /v2/
     precedente", solo se i dati Flutter ci sono): conferma, poi sostituisce
     tutto e ricarica la pagina; se il file nuovo non si apre rimette quello
     di prima (`exportFile` prima dell'import).
+  - Se il file `-journal` accanto non è vuoto, Flutter ha una scrittura a
+    metà (scheda aperta mentre scrive, o chiusa durante una scrittura): il
+    file principale da solo potrebbe essere incoerente, quindi niente copia
+    e un avviso. Flutter sul web non usa WAL.
   - I dati di Flutter non si toccano: restano come copia di sicurezza.
     IndexedDB si apre senza mai crearlo (`databases()` e transazione di
     creazione annullata): un database vuoto creato da qui impedirebbe a
@@ -481,6 +492,44 @@ npm run build      # dist/, servita dall'immagine Docker sotto /v2/
     sullo stesso dominio: file trovato (68 pezzi `ArrayBuffer`), import al
     primo avvio, nessun import alla ricarica, import manuale, nessun
     database IndexedDB creato in un browser senza Flutter.
+- **React alla radice, Flutter su /v1/ (2026-12-10):** richiesta
+  dell'utente, subito dopo l'import dei dati ("non possiamo fare
+  direttamente React su / e copia?").
+  - **Flutter web su `/v1/`** per un po' (scelta dell'utente), finché
+    Flutter resta nel repo: serve se l'import automatico non riesce, per
+    esportare un backup dai dati Flutter (stesso IndexedDB). Nel Dockerfile
+    `--base-href /v1/` e niente `manifest.json`, così non si installa
+    (`/v1/manifest.json` risponde 404 invece dell'index del fallback).
+  - **Vecchio service worker Flutter** (scope `/`): Flutter 3.44+ ne genera
+    già uno che si toglie da solo, ma chi ne ha uno più vecchio lo aggiorna
+    scaricando `/flutter_service_worker.js`, che ora è
+    `react/public/flutter_service_worker.js`: cancella le cache `flutter-*`,
+    si toglie e ricarica. Da lasciare: con un 404 il browser terrebbe il
+    vecchio.
+  - **`/v2/`**: ogni indirizzo rimanda allo stesso alla radice (301), tranne
+    `/v2/sw.js` (`react/public/v2/sw.js`), che toglie il service worker
+    della vecchia React su `/v2/`. Senza, quello continuerebbe a servire la
+    vecchia app dalla cache, e un rimando sul suo script ne farebbe fallire
+    l'aggiornamento. Cancella solo le cache con lo scope `/v2/` nel nome
+    (Workbox ce lo mette).
+  - **Service worker React**: `navigateFallbackDenylist` per `/api/`,
+    `/admin/`, `/v1/` e `/v2/`, che vanno sempre in rete: altrimenti la
+    pagina admin del backend o la versione Flutter aprirebbero l'app React.
+    I due service worker di pulizia restano fuori dal precache.
+  - Il passaggio si prova senza toccare i dati: `/` di React importa da
+    solo chi usava solo Flutter; chi aveva già usato `/v2/` ritrova i suoi
+    dati React (OPFS è legato al dominio) e ha il pulsante in Impostazioni.
+  - **Verificato** in Chromium headless con due immagini: prima quella
+    vecchia (`ambuturni-web:prova`, Flutter alla radice e React su `/v2/`),
+    poi la nuova con nginx.conf, la build React e Flutter con
+    `--base-href /v1/` (l'immagine Flutter della CI non era in cache
+    locale), con gli stessi profili. Solo Flutter: import su `/`, manifest
+    `/`, un solo service worker. Con `/v2/` installata: la vecchia pagina
+    finisce su React alla radice, resta solo il service worker di `/`,
+    nessun import automatico, pulsante presente. Journal non vuoto: avviso
+    e nessuna copia. `/admin/` e `/api/` non diventano l'app, `/v1/` è
+    Flutter con gli stessi dati, `/v2/impostazioni` porta a
+    `/impostazioni`. `nginx -t` ok.
 - **Popup del browser:** `window.open` va chiamato dentro il clic; con
   contenuti che arrivano dopo (PDF dei comunicati) si apre prima una scheda
   vuota e poi le si cambia indirizzo.

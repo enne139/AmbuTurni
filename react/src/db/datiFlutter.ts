@@ -8,8 +8,8 @@ import { VERSIONE_DB } from './schema'
 // - store "blocks": pezzi da 4096 byte (Blob o ArrayBuffer), con chiave
 //   [chiave del file, offset]. Anche l'ultimo pezzo è lungo 4096: conta
 //   "length" del file.
-// IndexedDB è legato al dominio e non al percorso: la versione Flutter su "/"
-// e questa su "/v2/" vedono lo stesso. Lo schema è lo stesso (v20), quindi il
+// IndexedDB è legato al dominio e non al percorso: la versione Flutter (prima
+// su "/", ora su "/v1/") e questa vedono lo stesso. Lo schema è lo stesso (v20), quindi il
 // file si copia così com'è. Qui si legge soltanto: i dati di Flutter restano
 // dove sono, come copia di sicurezza.
 
@@ -31,6 +31,12 @@ export async function leggiDatabaseFlutter(): Promise<Uint8Array | null> {
     const tx = idb.transaction(['files', 'blocks'], 'readonly')
     const file = await trovaFile(tx.objectStore('files'))
     if (file === null) return null
+    // Journal non vuoto: Flutter ha una transazione a metà (aperta in
+    // un'altra scheda mentre scrive, o chiusa durante una scrittura). Il file
+    // principale da solo potrebbe essere incoerente: meglio non copiarlo.
+    if (file.journal) {
+      throw new Error('ha una scrittura a metà: apri una volta la versione precedente, aspetta che carichi e chiudila, poi riprova')
+    }
     // Chiavi e valori nella stessa transazione; i Blob si leggono dopo, perché
     // un'attesa fuori da IndexedDB chiuderebbe la transazione.
     const intervallo = IDBKeyRange.bound([file.chiave, 0], [file.chiave, Number.MAX_SAFE_INTEGER])
@@ -127,14 +133,24 @@ async function apriSenzaCreare(): Promise<IDBDatabase | null> {
   })
 }
 
-/** Il file del database Flutter nello store "files", se c'è e non è vuoto. */
-async function trovaFile(files: IDBObjectStore): Promise<{ chiave: IDBValidKey; lunghezza: number } | null> {
+/**
+ * Il file del database Flutter nello store "files", se c'è e non è vuoto, e
+ * se accanto c'è un journal non vuoto (file "-journal": Flutter sul web non
+ * usa WAL).
+ */
+async function trovaFile(
+  files: IDBObjectStore,
+): Promise<{ chiave: IDBValidKey; lunghezza: number; journal: boolean } | null> {
   const [chiavi, valori] = await Promise.all([richiesta(files.getAllKeys()), richiesta(files.getAll())])
-  // Il nome è il percorso passato a sqflite, con o senza "/" davanti.
-  const i = valori.findIndex((v: { name?: unknown }) => v?.name === '/ambulanza_turni.db' || v?.name === 'ambulanza_turni.db')
-  if (i < 0) return null
-  const lunghezza = Number((valori[i] as { length?: unknown }).length)
-  return lunghezza > 0 ? { chiave: chiavi[i], lunghezza } : null
+  const lunghezzaDi = (nome: string) => {
+    // Il nome è il percorso passato a sqflite, con o senza "/" davanti.
+    const i = valori.findIndex((v: { name?: unknown }) => v?.name === `/${nome}` || v?.name === nome)
+    return i < 0 ? null : { i, lunghezza: Number((valori[i] as { length?: unknown }).length) || 0 }
+  }
+  const db = lunghezzaDi('ambulanza_turni.db')
+  if (db === null || db.lunghezza === 0) return null
+  const journal = lunghezzaDi('ambulanza_turni.db-journal')
+  return { chiave: chiavi[db.i], lunghezza: db.lunghezza, journal: (journal?.lunghezza ?? 0) > 0 }
 }
 
 function richiesta<T>(r: IDBRequest<T>): Promise<T> {

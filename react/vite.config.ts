@@ -11,10 +11,10 @@ import { VitePWA } from 'vite-plugin-pwa'
 const versione = /^version:\s*(\S+)/m.exec(readFileSync(new URL('../pubspec.yaml', import.meta.url), 'utf8'))?.[1]
 if (!versione) throw new Error('Versione non trovata in pubspec.yaml')
 
-// Indirizzo da cui si serve l'app. Nell'immagine Docker la versione React sta
-// sotto /v2/, accanto a quella Flutter che resta alla radice. Per l'APK
-// (Capacitor) si costruirà con `vite build --base=./`.
-const BASE = '/v2/'
+// Indirizzo da cui si serve l'app: la radice. Dal 2026-12-10 la versione React
+// ha preso il posto di quella Flutter, che resta per un po' su /v1/; prima
+// React stava sotto /v2/ (vedi nginx.conf).
+const BASE = '/'
 
 export default defineConfig({
   base: BASE,
@@ -28,19 +28,20 @@ export default defineConfig({
       // metà di un modulo si perderebbe quello che si sta scrivendo. L'app
       // mostra un avviso con il pulsante Aggiorna (AvvisoAggiornamento).
       registerType: 'prompt',
-      // Scope /v2/: questo service worker non tocca la versione Flutter alla
-      // radice, e il suo non tocca questa.
+      // Scope /: lo stesso del vecchio service worker Flutter, che questo
+      // sostituisce (public/flutter_service_worker.js toglie quello rimasto).
       scope: BASE,
       includeAssets: ['favicon.png'],
       // .json e non .webmanifest: il mime.types di nginx non conosce
       // l'estensione .webmanifest e la servirebbe come application/octet-stream.
       manifestFilename: 'manifest.json',
       manifest: {
-        // id diverso da quello Flutter: il browser le tratta come due app
-        // installabili separate.
+        // Stessa identità del manifest Flutter (senza id, valeva il suo
+        // start_url, cioè /) e stesso nome: le app già installate dal sito
+        // diventano questa senza reinstallarle.
         id: BASE,
-        name: 'AmbuTurni v2',
-        short_name: 'AmbuTurni v2',
+        name: 'AmbuTurni',
+        short_name: 'AmbuTurni',
         description: 'App per la gestione di turni e assistenze in ambulanza.',
         start_url: BASE,
         scope: BASE,
@@ -64,10 +65,20 @@ export default defineConfig({
         // Varianti di SQLite Wasm che l'app non usa (Worker API #1 e VFS
         // "opfs" con COOP/COEP): Vite le emette lo stesso, ma in cache
         // occuperebbero 250 KB per niente.
-        globIgnores: ['**/sqlite3-worker1-*.js', '**/sqlite3-opfs-async-proxy-*.js'],
+        // Nemmeno i service worker che tolgono quelli vecchi (Flutter e /v2/):
+        // servono solo al browser che controlla gli aggiornamenti.
+        globIgnores: [
+          '**/sqlite3-worker1-*.js',
+          '**/sqlite3-opfs-async-proxy-*.js',
+          'flutter_service_worker.js',
+          'v2/**',
+        ],
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         navigateFallback: `${BASE}index.html`,
-        navigateFallbackAllowlist: [/^\/v2\//],
+        // Pagine che non sono dell'app, sempre dalla rete: backend (/api/ e la
+        // pagina admin), la versione Flutter su /v1/ e /v2/, che nginx
+        // rimanda alla radice.
+        navigateFallbackDenylist: [/^\/api\//, /^\/admin\//, /^\/v1(\/|$)/, /^\/v2(\/|$)/],
       },
     }),
   ],

@@ -1,8 +1,8 @@
 // Preferenze dell'app, in localStorage. Stesse chiavi e stesso formato di
 // shared_preferences della versione Flutter sul web: prefisso "flutter." e
-// valore in JSON. Le due versioni stanno sullo stesso indirizzo (Flutter alla
-// radice, React sotto /v2/), quindi React trova già le preferenze impostate
-// nella versione Flutter.
+// valore in JSON. Le due versioni stanno sullo stesso indirizzo (React alla
+// radice, Flutter per un po' su /v1/; fino alla 1.27.0 React era sotto /v2/),
+// quindi React trova già le preferenze impostate nella versione Flutter.
 
 export const PREF = {
   pianoTurniUrl: 'piano_turni_url',

@@ -87,7 +87,7 @@ export default function App() {
             <AnagraficheProvider>
               <DialoghiProvider>
                 <AvvisoImportFlutter stato={avvio.db} />
-                {/* basename dal base di Vite: /v2 sul server, niente nell'APK. */}
+                {/* basename dal base di Vite: vuoto con l'app alla radice. */}
                 <BrowserRouter basename={import.meta.env.BASE_URL.replace(/\/$/, '')}>
                   <Percorsi
                     statoDb={avvio.db}
