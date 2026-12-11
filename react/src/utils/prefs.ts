@@ -39,9 +39,11 @@ const PREFISSO = 'flutter.'
 
 /** Valore salvato, oppure null se manca o non è JSON valido. */
 export function leggiPref(chiave: string): unknown {
-  const grezzo = localStorage.getItem(PREFISSO + chiave)
-  if (grezzo === null) return null
   try {
+    // Anche getItem può lanciare: storage bloccato dalle impostazioni del
+    // browser (SecurityError). L'app allora parte con i default.
+    const grezzo = localStorage.getItem(PREFISSO + chiave)
+    if (grezzo === null) return null
     return JSON.parse(grezzo) as unknown
   } catch {
     return null
@@ -63,10 +65,35 @@ export function leggiListaStringhe(chiave: string): string[] | null {
   return Array.isArray(v) && v.every((e) => typeof e === 'string') ? (v as string[]) : null
 }
 
-/** Salva un valore; null cancella la preferenza (torna al default). */
-export function scriviPref(chiave: string, valore: unknown): void {
-  if (valore === null || valore === undefined) localStorage.removeItem(PREFISSO + chiave)
-  else localStorage.setItem(PREFISSO + chiave, JSON.stringify(valore))
+/**
+ * Salva un valore; null cancella la preferenza (torna al default).
+ * Restituisce false se il browser non l'ha salvato: memoria piena
+ * (QuotaExceededError) o storage bloccato. Non lancia mai: alcune scritture
+ * avvengono all'avvio, e un errore lì lasciava la pagina bianca.
+ */
+export function scriviPref(chiave: string, valore: unknown): boolean {
+  try {
+    if (valore === null || valore === undefined) localStorage.removeItem(PREFISSO + chiave)
+    else localStorage.setItem(PREFISSO + chiave, JSON.stringify(valore))
+    return true
+  } catch (e) {
+    console.warn(`[preferenze] ${chiave} non salvata:`, e)
+    return false
+  }
+}
+
+/** Chiavi delle preferenze che iniziano con [prefisso] (senza "flutter."). Vuoto se lo storage è bloccato. */
+export function chiaviPref(prefisso: string): string[] {
+  try {
+    const chiavi: string[] = []
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i)
+      if (k?.startsWith(PREFISSO + prefisso)) chiavi.push(k.slice(PREFISSO.length))
+    }
+    return chiavi
+  } catch {
+    return []
+  }
 }
 
 /** Indirizzo del backend condiviso, con la barra finale. */

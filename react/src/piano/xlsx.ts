@@ -13,12 +13,19 @@ export type Foglio = (ValoreCella | null)[][]
 
 const ENTITA: Record<string, string> = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" }
 
-/** Entità XML e gli escape `_xHHHH_` di OOXML (per esempio `_x000D_`, il ritorno a capo). */
+/**
+ * Entità XML e gli escape `_xHHHH_` di OOXML (per esempio `_x000D_`, il
+ * ritorno a capo). Due passaggi in quest'ordine di proposito: prima l'XML,
+ * poi l'escape di OOXML, che sta nel testo già decodificato (un `_` scritto
+ * apposta diventa `_x005F_`). Un'entità con un codice impossibile resta com'è:
+ * String.fromCodePoint lancerebbe, e tutto il foglio non si leggerebbe.
+ */
 function decodifica(testo: string): string {
   return testo
     .replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (tutto, e: string) => {
-      if (e[0] === '#') return String.fromCodePoint(e[1] === 'x' || e[1] === 'X' ? Number.parseInt(e.slice(2), 16) : Number(e.slice(1)))
-      return ENTITA[e] ?? tutto
+      if (e[0] !== '#') return ENTITA[e] ?? tutto
+      const codice = e[1] === 'x' || e[1] === 'X' ? Number.parseInt(e.slice(2), 16) : Number(e.slice(1))
+      return Number.isInteger(codice) && codice >= 0 && codice <= 0x10ffff ? String.fromCodePoint(codice) : tutto
     })
     .replace(/_x([0-9a-f]{4})_/gi, (_, h: string) => String.fromCharCode(Number.parseInt(h, 16)))
 }
@@ -31,9 +38,10 @@ function testoRicco(xml: string): string {
   return decodifica(testo)
 }
 
+/** Valore di un attributo, tra virgolette doppie o singole (l'XML ammette tutte e due). */
 function attributo(tag: string, nome: string): string | null {
-  const m = new RegExp(`(?:^|\\s)${nome}="([^"]*)"`).exec(tag)
-  return m ? decodifica(m[1]) : null
+  const m = new RegExp(`(?:^|\\s)${nome}=(?:"([^"]*)"|'([^']*)')`).exec(tag)
+  return m ? decodifica(m[1] ?? m[2]) : null
 }
 
 /** "AB12" -> colonna 27 (da 0), riga 12 (da 1). */
@@ -62,7 +70,9 @@ function leggiFoglio(xml: string, condivise: string[]): Foglio {
       const v = /<v>([\s\S]*?)<\/v>/.exec(corpo)?.[1]
       let valore: ValoreCella | null = null
       if (tipo === 'inlineStr') valore = testoRicco(/<is>([\s\S]*?)<\/is>/.exec(corpo)?.[1] ?? '')
-      else if (v === undefined) valore = null
+      // <v></v> vuoto è una cella vuota: Number('') varrebbe 0, e la cella
+      // mostrerebbe "0" al posto di un nome.
+      else if (v === undefined || v === '') valore = null
       else if (tipo === 's') valore = condivise[Number(v)] ?? ''
       else if (tipo === 'str' || tipo === 'e') valore = decodifica(v)
       else if (tipo === 'b') valore = v === '1'
@@ -77,34 +87,75 @@ function leggiFoglio(xml: string, condivise: string[]): Foglio {
   return Array.from(righe, (x) => x ?? [])
 }
 
-/** Le schede del file, nell'ordine del workbook. Lancia se non è un XLSX. */
-export function leggiXlsx(byte: Uint8Array): Map<string, Foglio> {
-  let file: Record<string, Uint8Array>
-  try {
-    file = unzipSync(byte)
-  } catch {
-    throw new Error('Il file scaricato non è un XLSX valido.')
+/**
+ * Limite per ogni file dentro lo zip, decompresso. Un foglio dei turni vero
+ * ne usa pochi MB; un file costruito apposta (zip bomb) dichiarerebbe GB e
+ * finirebbe la memoria del worker.
+ */
+const MAX_FILE_DECOMPRESSO = 50 * 1024 * 1024
+
+/** Percorso dentro lo zip di un Target: relativo a xl/ (anche con ../) o assoluto dalla radice. */
+function risolviPercorso(target: string): string {
+  const parti = target.startsWith('/') ? [] : ['xl']
+  for (const p of target.split('/')) {
+    if (p === '..') parti.pop()
+    else if (p && p !== '.') parti.push(p)
   }
-  const testo = (nome: string) => (file[nome] ? strFromU8(file[nome]) : null)
-  const workbook = testo('xl/workbook.xml')
+  return parti.join('/')
+}
+
+/**
+ * Le schede del file, nell'ordine del workbook. Lancia se non è un XLSX o
+ * se un file dentro è troppo grande. Con [tieni] si decomprimono e si
+ * leggono solo le schede che servono (il Piano turni ignora le altre).
+ */
+export function leggiXlsx(byte: Uint8Array, tieni: (nome: string) => boolean = () => true): Map<string, Foglio> {
+  const estrai = (vuoi: (nome: string) => boolean): Record<string, Uint8Array> => {
+    let troppoGrande = false
+    let file: Record<string, Uint8Array>
+    try {
+      file = unzipSync(byte, {
+        filter: (f) => {
+          if (!vuoi(f.name)) return false
+          if (f.originalSize > MAX_FILE_DECOMPRESSO) troppoGrande = true
+          return !troppoGrande
+        },
+      })
+    } catch {
+      throw new Error('Il file scaricato non è un XLSX valido.')
+    }
+    if (troppoGrande) throw new Error('Il file scaricato è troppo grande per essere un foglio dei turni.')
+    return file
+  }
+  const indice = estrai((n) => n === 'xl/workbook.xml' || n === 'xl/_rels/workbook.xml.rels' || n === 'xl/sharedStrings.xml')
+  const testo = (file: Record<string, Uint8Array>, nome: string) => (file[nome] ? strFromU8(file[nome]) : null)
+  const workbook = testo(indice, 'xl/workbook.xml')
   if (!workbook) throw new Error('Il file scaricato non è un XLSX valido.')
 
   const destinazioni = new Map<string, string>()
-  for (const m of (testo('xl/_rels/workbook.xml.rels') ?? '').matchAll(/<Relationship\b([^>]*)\/?>/g)) {
+  for (const m of (testo(indice, 'xl/_rels/workbook.xml.rels') ?? '').matchAll(/<Relationship\b([^>]*)\/?>/g)) {
     const id = attributo(m[1], 'Id')
     const target = attributo(m[1], 'Target')
-    // Il percorso può essere relativo a xl/ o assoluto dalla radice dello zip.
-    if (id && target) destinazioni.set(id, target.startsWith('/') ? target.slice(1) : `xl/${target}`)
+    if (id && target) destinazioni.set(id, risolviPercorso(target))
   }
-  const condivise = [...(testo('xl/sharedStrings.xml') ?? '').matchAll(/<si>([\s\S]*?)<\/si>/g)].map((m) => testoRicco(m[1]))
 
-  const fogli = new Map<string, Foglio>()
+  // Prima i nomi delle schede (con il loro file), poi si decomprimono solo
+  // quelle scelte.
+  const schede: { nome: string; percorso: string }[] = []
   for (const m of workbook.matchAll(/<sheet\b([^>]*)\/?>/g)) {
     const nome = attributo(m[1], 'name')
-    const id = /\s[\w]+:id="([^"]*)"/.exec(m[1])?.[1]
-    const percorso = id ? destinazioni.get(id) : undefined
-    const xml = percorso ? testo(percorso) : null
-    if (nome !== null && xml !== null) fogli.set(nome, leggiFoglio(xml, condivise))
+    const id = /\s[\w]+:id=(?:"([^"]*)"|'([^']*)')/.exec(m[1])
+    const percorso = id ? destinazioni.get(id[1] ?? id[2]) : undefined
+    if (nome !== null && percorso && tieni(nome)) schede.push({ nome, percorso })
+  }
+  const percorsi = new Set(schede.map((x) => x.percorso))
+  const contenuti = estrai((n) => percorsi.has(n))
+  const condivise = [...(testo(indice, 'xl/sharedStrings.xml') ?? '').matchAll(/<si>([\s\S]*?)<\/si>/g)].map((m) => testoRicco(m[1]))
+
+  const fogli = new Map<string, Foglio>()
+  for (const { nome, percorso } of schede) {
+    const xml = testo(contenuti, percorso)
+    if (xml !== null) fogli.set(nome, leggiFoglio(xml, condivise))
   }
   return fogli
 }

@@ -89,15 +89,28 @@ export function orarioParsed(s: SlotPiano): { oraInizio: number; minInizio: numb
   return { oraInizio, minInizio, oraFine, minFine }
 }
 
+/**
+ * Testo per la ricerca dei nomi: minuscolo e senza accenti, così "nicolo"
+ * trova "Nicolò" (sul telefono l'accento spesso non si scrive).
+ */
+export const perRicerca = (testo: string) => testo.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+
 export class PianoMensile {
   private readonly perGiorno = new Map<number, SlotPiano[]>()
   readonly anno: number
   /** 1..12 */
   readonly mese: number
+  /**
+   * Mese non letto da B2 (cella vuota o illeggibile): vale il mese corrente,
+   * come in Flutter, ma il foglio non si archivia sotto quel mese. Non va
+   * nella cache: un piano rimesso in cache ha già il suo mese.
+   */
+  readonly meseIncerto: boolean
 
-  constructor(anno: number, mese: number, slots: SlotPiano[]) {
+  constructor(anno: number, mese: number, slots: SlotPiano[], meseIncerto = false) {
     this.anno = anno
     this.mese = mese
+    this.meseIncerto = meseIncerto
     for (const s of slots) {
       const lista = this.perGiorno.get(s.giorno)
       if (lista) lista.push(s)
@@ -119,7 +132,7 @@ export class PianoMensile {
   }
 
   /** Lancia su un valore inatteso: chi legge la cache la tratta come assente. */
-  static fromMap(map: unknown): PianoMensile {
+  static fromMap(map: unknown, meseIncerto = false): PianoMensile {
     const m = map as { anno: unknown; mese: unknown; slots: unknown }
     if (typeof m.anno !== 'number' || typeof m.mese !== 'number' || !Array.isArray(m.slots)) throw new Error('cache non valida')
     const testo = (v: unknown) => (typeof v === 'string' ? v : '')
@@ -140,7 +153,7 @@ export class PianoMensile {
         descrizione: testo(x.descrizione),
       }
     })
-    return new PianoMensile(m.anno, m.mese, slots)
+    return new PianoMensile(m.anno, m.mese, slots, meseIncerto)
   }
 
   /** Slot del giorno nell'ordine del foglio. */
@@ -162,17 +175,26 @@ export class PianoMensile {
   intervalloEvento(s: SlotPiano): [Date, Date] | null {
     const o = orarioParsed(s)
     if (!o) return null
+    const minutiInizio = o.oraInizio * 60 + o.minInizio
+    const minutiFine = o.oraFine * 60 + o.minFine
+    // Il giorno della fine si decide sugli orari scritti, non sulle Date: la
+    // notte del cambio all'ora legale le 02:00 non esistono e Date le porta
+    // alle 03:00, così un turno "02:00 - 03:00" sembrava passare la
+    // mezzanotte e durava 24 ore.
+    const giornoFine = minutiFine > minutiInizio ? s.giorno : s.giorno + 1
     const inizio = new Date(this.anno, this.mese - 1, s.giorno, o.oraInizio, o.minInizio)
-    let fine = new Date(this.anno, this.mese - 1, s.giorno, o.oraFine, o.minFine)
-    if (fine <= inizio) fine = new Date(this.anno, this.mese - 1, s.giorno + 1, o.oraFine, o.minFine)
+    let fine = new Date(this.anno, this.mese - 1, giornoFine, o.oraFine, o.minFine)
+    // Inizio spostato in avanti dall'ora che non esiste: la fine tiene la
+    // durata scritta nel foglio, invece di un evento lungo zero minuti.
+    if (fine <= inizio) fine = new Date(inizio.getTime() + ((minutiFine - minutiInizio + 1440) % 1440 || 1440) * 60_000)
     return [inizio, fine]
   }
 
   /** Ogni comparsa del nome, da titolare o sostituto, in ordine. Vuoto per una ricerca vuota. */
   cercaNome(nome: string): SlotPiano[] {
-    const q = nome.trim().toLowerCase()
+    const q = perRicerca(nome.trim())
     if (!q) return []
-    return this.giorni().flatMap((g) => this.delGiorno(g).filter((s) => s.titolare.toLowerCase().includes(q) || s.sostituti.toLowerCase().includes(q)))
+    return this.giorni().flatMap((g) => this.delGiorno(g).filter((s) => perRicerca(s.titolare).includes(q) || perRicerca(s.sostituti).includes(q)))
   }
 
   /**
@@ -181,10 +203,10 @@ export class PianoMensile {
    * non lavora.
    */
   slotInServizio(nome: string): SlotPiano[] {
-    const q = nome.trim().toLowerCase()
+    const q = perRicerca(nome.trim())
     if (!q) return []
     return this.giorni().flatMap((g) =>
-      this.delGiorno(g).filter((s) => s.sostituti.toLowerCase().includes(q) || (s.titolare.toLowerCase().includes(q) && !s.sostituti)),
+      this.delGiorno(g).filter((s) => perRicerca(s.sostituti).includes(q) || (perRicerca(s.titolare).includes(q) && !s.sostituti)),
     )
   }
 
@@ -212,7 +234,8 @@ function daSeriale(seriale: number): [number, number] {
 }
 
 /** Mese e anno da B2: data (seriale) o testo "gg/mm/aaaa"; altrimenti il mese corrente. */
-function dataInizio(foglio: Foglio, adesso: Date): [number, number] {
+/** Anno e mese da B2; null se non si leggono (allora vale il mese corrente). */
+function dataInizio(foglio: Foglio): [number, number] | null {
   const v = foglio[1]?.[1]
   if (typeof v === 'number') return daSeriale(v)
   if (typeof v === 'string') {
@@ -223,18 +246,24 @@ function dataInizio(foglio: Foglio, adesso: Date): [number, number] {
       if (Number.isFinite(mese) && Number.isFinite(anno) && mese >= 1 && mese <= 12) return [anno, mese]
     }
   }
-  return [adesso.getFullYear(), adesso.getMonth() + 1]
+  return null
+}
+
+/** Nome di una scheda giorno ("LUN 1", "MAR 2"...). */
+const schedaGiorno = (nome: string) => {
+  const up = nome.trim().toUpperCase()
+  return up.length >= 3 && PREFISSI_GIORNO.has(up.slice(0, 3))
 }
 
 /** Lancia un Error col messaggio da mostrare se il file non ha la struttura attesa. */
 export function parsePianoMensile(byte: Uint8Array, adesso = new Date()): PianoMensile {
-  const tabelle = leggiXlsx(byte)
-  const fogli = [...tabelle.keys()].filter((n) => {
-    const up = n.trim().toUpperCase()
-    return up.length >= 3 && PREFISSI_GIORNO.has(up.slice(0, 3))
-  })
+  // Si decomprimono solo le schede giorno: le altre (riepiloghi, elenchi)
+  // non servono e sarebbero solo memoria e tempo in più.
+  const tabelle = leggiXlsx(byte, schedaGiorno)
+  const fogli = [...tabelle.keys()]
   if (fogli.length === 0) throw new Error('Nessuna scheda giorno trovata (nomi tipo "LUN 1", "MAR 2"...): è il foglio dei turni?')
-  const [anno, mese] = dataInizio(tabelle.get(fogli[0]) ?? [], adesso)
+  const letta = dataInizio(tabelle.get(fogli[0]) ?? [])
+  const [anno, mese] = letta ?? [adesso.getFullYear(), adesso.getMonth() + 1]
   // Un giorno oltre la fine del mese (un refuso, "MAR 31" in un mese di 30)
   // si scarta qui: Date lo sposterebbe in silenzio al mese dopo.
   const giorniNelMese = new Date(anno, mese, 0).getDate()
@@ -247,7 +276,7 @@ export function parsePianoMensile(byte: Uint8Array, adesso = new Date()): PianoM
     if (giorno === null || giorno < 1 || giorno > giorniNelMese) continue
     blocco = leggiScheda(tabelle.get(nome) ?? [], giorno, blocco, slots)
   }
-  return new PianoMensile(anno, mese, slots)
+  return new PianoMensile(anno, mese, slots, letta === null)
 }
 
 function leggiScheda(foglio: Foglio, giorno: number, bloccoIniziale: number, slots: SlotPiano[]): number {

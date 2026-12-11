@@ -85,6 +85,17 @@ export function etichettaEvento(s: SlotPiano): string {
   return 'altro'
 }
 
+/**
+ * Titolo dell'evento nel calendario. Per un'assistenza c'è anche la
+ * descrizione: due assistenze alla stessa ora avevano lo stesso titolo, e
+ * quindi lo stesso UID, e il calendario ne teneva una sola.
+ */
+export function titoloEvento(s: SlotPiano): string {
+  const etichetta = etichettaEvento(s)
+  const descrizione = s.descrizione.trim()
+  return etichetta === 'assistenza' && descrizione ? `CVS (assistenza: ${descrizione})` : `CVS (${etichetta})`
+}
+
 /** Posizione della parola nella giornata; un'altra parola (o nessuna) va in fondo. */
 export const indiceParola = (s: SlotPiano) => {
   const p = parola(s)

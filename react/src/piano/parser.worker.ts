@@ -5,7 +5,8 @@ import { parsePianoMensile } from './pianoMensile'
 // lo stesso lavoro va in compute()).
 self.onmessage = (e: MessageEvent<ArrayBuffer>) => {
   try {
-    self.postMessage({ ok: true, piano: parsePianoMensile(new Uint8Array(e.data)).toMap() })
+    const piano = parsePianoMensile(new Uint8Array(e.data))
+    self.postMessage({ ok: true, piano: piano.toMap(), meseIncerto: piano.meseIncerto })
   } catch (errore) {
     self.postMessage({ ok: false, errore: errore instanceof Error ? errore.message : String(errore) })
   }

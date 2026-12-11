@@ -661,6 +661,18 @@ npm run build      # dist/, servita dall'immagine Docker alla radice
     scrive solo se `campi` è ancora quello letto, così due modifiche
     vicine non si cancellano. Se una lettura delle anagrafiche fallisce
     restano le liste di prima, con l'errore in vista.
+  - **Piano turni:** il lettore XLSX decomprime solo i fogli che servono e
+    rifiuta file interni oltre 50 MB (zip bomb). Mese non leggibile da B2:
+    il piano si vede con un avviso ma non va in cache né fra i fogli. La
+    lettura gira solo nel worker (30 s al massimo): il ripiego sul thread
+    principale bloccava l'interfaccia. Cache al massimo di 12 mesi. Un
+    download superato da uno più recente non scrive niente. Il file `.ics`
+    segue RFC 5545 (righe piegate a 75 ottetti, CRLF finale); **l'UID degli
+    eventi resta quello di prima**: cambiarlo duplicherebbe gli eventi già
+    importati. Il calendario per il backend resta compresso con `zlibSync`:
+    `CompressionStream` è asincrono e `window.open` deve partire dentro il
+    clic (iOS e Android bloccano il popup). Ricerca dei nomi senza accenti
+    (`perRicerca`); "Apri foglio" apre solo `docs.google.com`.
 
 ---
 

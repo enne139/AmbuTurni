@@ -9,7 +9,9 @@ const ev = (titolo: string, g: number, h: number): EventoCalendario => ({ titolo
 describe('generaIcs', () => {
   it('più eventi in un VCALENDAR, UID fisso, escape del titolo', () => {
     const adesso = new Date(Date.UTC(2026, 9, 22, 8, 0, 0))
-    const righe = generaIcs([ev('CVS (sera)', 1, 18), ev('CVS (notte)', 2, 23)], adesso).split('\r\n')
+    const testo = generaIcs([ev('CVS (sera)', 1, 18), ev('CVS (notte)', 2, 23)], adesso)
+    expect(testo.endsWith('END:VCALENDAR\r\n')).toBe(true)
+    const righe = testo.split('\r\n').slice(0, -1)
     expect(righe[0]).toBe('BEGIN:VCALENDAR')
     expect(righe.at(-1)).toBe('END:VCALENDAR')
     expect(righe.filter((r) => r === 'BEGIN:VEVENT')).toHaveLength(2)
@@ -17,7 +19,18 @@ describe('generaIcs', () => {
     expect(righe).toContain('UID:20260701T183000-cvs-sera-@ambuturni')
     expect(righe).toContain('DTSTART:20260701T183000')
     expect(generaIcs([ev('a;b,c\\d', 1, 8)])).toContain('SUMMARY:a\\;b\\,c\\\\d')
-    expect(generaIcs([]).split('\r\n')).toEqual(['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//AmbuTurni//IT', 'END:VCALENDAR'])
+    expect(generaIcs([]).split('\r\n')).toEqual(['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//AmbuTurni//IT', 'END:VCALENDAR', ''])
+  })
+  it('un a capo nel titolo non aggiunge righe; righe lunghe piegate a 75 ottetti senza spezzare gli accenti', () => {
+    const testo = generaIcs([ev('CVS\r\nX-FINTO:1\rY', 1, 8)])
+    expect(testo).toContain('SUMMARY:CVS\\nX-FINTO:1\\nY')
+    expect(testo.split('\r\n').some((r) => r.startsWith('X-FINTO'))).toBe(false)
+    const lungo = `CVS (assistenza: ${'è'.repeat(60)})`
+    const righe = generaIcs([ev(lungo, 1, 8)]).split('\r\n')
+    const codifica = new TextEncoder()
+    expect(righe.every((r) => codifica.encode(r).length <= 75)).toBe(true)
+    // Ricucendo le righe piegate torna il titolo intero.
+    expect(righe.join('\r\n').replaceAll('\r\n ', '')).toContain(`SUMMARY:${lungo}`)
   })
 })
 

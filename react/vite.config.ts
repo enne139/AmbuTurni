@@ -92,5 +92,8 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
+    // Fuso dei volontari: i test su date e calendario (ora legale compresa)
+    // danno lo stesso risultato su ogni computer.
+    env: { TZ: 'Europe/Rome' },
   },
 })

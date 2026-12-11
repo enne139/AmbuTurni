@@ -1,8 +1,8 @@
 import { useSyncExternalStore } from 'react'
 import { Backend } from '../utils/backend'
 import { MESI } from '../utils/format'
-import { leggiBool, leggiListaStringhe, leggiStringa, PREF, scriviPref } from '../utils/prefs'
-import { parsePianoMensile, PianoMensile, RUOLI_PIANO, type RuoloPiano } from './pianoMensile'
+import { chiaviPref, leggiBool, leggiListaStringhe, leggiStringa, PREF, scriviPref } from '../utils/prefs'
+import { PianoMensile, RUOLI_PIANO, type RuoloPiano } from './pianoMensile'
 
 // Stato del Piano turni fuori da React. In Flutter la schermata resta
 // montata (IndexedStack) e il piano scaricato resta in memoria; qui le
@@ -46,17 +46,21 @@ const imposta = (parte: Partial<StatoPiano>) => {
   ascoltatori.forEach((f) => f())
 }
 
+// Fuori dal componente: una funzione nuova a ogni render fa ripetere a
+// React l'iscrizione ogni volta.
+const iscrivi = (f: () => void) => {
+  ascoltatori.add(f)
+  return () => {
+    ascoltatori.delete(f)
+  }
+}
+const leggi = () => stato
+
 export function usePiano(): StatoPiano {
-  return useSyncExternalStore(
-    (f) => {
-      ascoltatori.add(f)
-      return () => ascoltatori.delete(f)
-    },
-    () => stato,
-  )
+  return useSyncExternalStore(iscrivi, leggi)
 }
 
-export const formattaChiave = (anno: number, mese: number) => `${anno}-${String(mese).padStart(2, '0')}`
+const formattaChiave = (anno: number, mese: number) => `${anno}-${String(mese).padStart(2, '0')}`
 export const chiaveMese = (p: PianoMensile) => formattaChiave(p.anno, p.mese)
 export function chiaveMeseOffset(p: PianoMensile, delta: number): string {
   const d = new Date(p.anno, p.mese - 1 + delta, 1)
@@ -96,33 +100,69 @@ function leggiCache(mese: string): PianoMensile | null {
     return null
   }
 }
+/** Mesi di cache tenuti prima di quello appena salvato: un anno basta a sfogliare i fogli recenti. */
+const MESI_IN_CACHE = 12
+
 function salvaCache(mese: string, p: PianoMensile) {
-  try {
-    scriviPref(chiaveCache(mese), JSON.stringify(p.toMap()))
-  } catch {
-    // Cache solo acceleratore.
+  // Cache solo acceleratore: scriviPref non lancia, e se non salva pazienza.
+  scriviPref(chiaveCache(mese), JSON.stringify(p.toMap()))
+  potaCache(mese)
+}
+
+/**
+ * Cancella le cache dei mesi più vecchi di un anno rispetto a [mese]. Prima
+ * non si cancellavano mai: un piano è qualche decina di KB, e in qualche
+ * anno avrebbero riempito localStorage (circa 5 MB), dove stanno anche le
+ * preferenze. Le chiavi sono le stesse di Flutter, che le ricrea se servono.
+ */
+function potaCache(mese: string) {
+  const [anno, m] = mese.split('-').map(Number)
+  if (!anno || !m) return
+  const primo = new Date(anno, m - 1 - MESI_IN_CACHE, 1)
+  const limite = formattaChiave(primo.getFullYear(), primo.getMonth() + 1)
+  for (const chiave of chiaviPref(chiaveCache(''))) {
+    const suo = chiave.slice(chiaveCache('').length)
+    // Le chiavi "aaaa-mm" si ordinano come le date.
+    if (/^\d{4}-\d{2}$/.test(suo) && suo < limite) scriviPref(chiave, null)
   }
 }
 
 const salvaFogli = () => scriviPref(PREF.pianoTurniFogli, JSON.stringify(stato.fogli))
 
-/** Decodifica in un worker; dove non si può (test, browser vecchi) sul thread della pagina. */
+/** Tempo massimo per decodificare: un foglio vero ci mette meno di un secondo. */
+const TIMEOUT_DECODIFICA = 30_000
+
+/**
+ * Decodifica in un worker. Niente ripiego sul thread della pagina: tutti i
+ * browser supportati hanno i worker di modulo (servono già al database), e
+ * senza il ripiego il lettore XLSX resta fuori dal JavaScript principale.
+ */
 function analizza(byte: ArrayBuffer): Promise<PianoMensile> {
-  if (typeof Worker === 'undefined') return Promise.resolve(parsePianoMensile(new Uint8Array(byte)))
   return new Promise((risolvi, rifiuta) => {
     const worker = new Worker(new URL('./parser.worker.ts', import.meta.url), { type: 'module' })
-    worker.onmessage = (e: MessageEvent<{ ok: true; piano: unknown } | { ok: false; errore: string }>) => {
+    // Un file costruito male può tenere il worker occupato a lungo: senza
+    // limite la schermata restava su "caricamento" per sempre.
+    const scadenza = setTimeout(() => {
       worker.terminate()
-      if (e.data.ok) risolvi(PianoMensile.fromMap(e.data.piano))
-      else rifiuta(new Error(e.data.errore))
+      rifiuta(new Error('La lettura del foglio ci mette troppo: il file non sembra un foglio dei turni.'))
+    }, TIMEOUT_DECODIFICA)
+    worker.onmessage = (e: MessageEvent<{ ok: true; piano: unknown; meseIncerto: boolean } | { ok: false; errore: string }>) => {
+      clearTimeout(scadenza)
+      worker.terminate()
+      if (!e.data.ok) return rifiuta(new Error(e.data.errore))
+      risolvi(PianoMensile.fromMap(e.data.piano, e.data.meseIncerto))
     }
     worker.onerror = (e) => {
+      clearTimeout(scadenza)
       worker.terminate()
       rifiuta(new Error(e.message || 'Decodifica del foglio non riuscita.'))
     }
     worker.postMessage(byte, [byte])
   })
 }
+
+/** Numero dell'ultimo download partito: uno più vecchio non tocca più la schermata. */
+let ultimaRichiesta = 0
 
 /**
  * Scarica e decodifica il foglio. Con [silenzioso] il piano già a schermo
@@ -136,6 +176,10 @@ export async function carica(silenzioso = false): Promise<void> {
     imposta({ errore: 'Link non valido: incolla il link del foglio Google Sheets.' })
     return
   }
+  const richiesta = ++ultimaRichiesta
+  // Ancora il download giusto: nessuno più nuovo è partito e il campo non è
+  // cambiato ("Cambia foglio" o un altro foglio aperto mentre si scaricava).
+  const attuale = () => richiesta === ultimaRichiesta && stato.url.trim() === input
   imposta({ caricando: !silenzioso, errore: null, messaggioPrimoAvvio: null })
   try {
     // Come il tool HTML: l'export del foglio dà l'XLSX intero senza chiavi
@@ -145,23 +189,28 @@ export async function carica(silenzioso = false): Promise<void> {
       throw new Error(`Il server ha risposto ${risposta.status}: verifica che il foglio sia condiviso ("chiunque abbia il link").`)
     }
     const piano = await analizza(await risposta.arrayBuffer())
+    // Il controllo sta prima di ogni scrittura: prima URL, ultimo mese e
+    // cache si salvavano comunque, e alla riapertura tornava il foglio vecchio.
+    if (!attuale()) return
     const chiave = chiaveMese(piano)
     scriviPref(PREF.pianoTurniUrl, input)
+    const stessoMese = stato.piano?.anno === piano.anno && stato.piano.mese === piano.mese
+    // Aggiornamento in sottofondo dello stesso mese: il giorno guardato non cambia.
+    const giorno = silenzioso && stessoMese ? stato.giorno : giornoIniziale(piano)
+    if (piano.meseIncerto) {
+      // Mese non letto da B2: il piano si mostra, ma non prende il posto
+      // del foglio salvato per il mese corrente, né in archivio né in cache.
+      imposta({ piano, giorno, errore: 'Nel foglio manca la data del mese (cella B2): il piano non viene salvato tra i fogli.' })
+      return
+    }
     scriviPref(PREF.pianoTurniUltimoMese, chiave)
     salvaCache(chiave, piano)
-    // Il campo è cambiato mentre si scaricava ("Cambia foglio" durante un
-    // aggiornamento in sottofondo): non si sovrascrive quello che si sta scrivendo.
-    if (stato.url.trim() !== input) return
-    const stessoMese = stato.piano?.anno === piano.anno && stato.piano.mese === piano.mese
-    imposta({
-      piano,
-      // Archiviato sotto il mese letto da B2: ricaricare lo stesso mese aggiorna la voce.
-      fogli: { ...stato.fogli, [chiave]: input },
-      // Aggiornamento in sottofondo dello stesso mese: il giorno guardato non cambia.
-      giorno: silenzioso && stessoMese ? stato.giorno : giornoIniziale(piano),
-    })
+    // Archiviato sotto il mese letto da B2: ricaricare lo stesso mese aggiorna la voce.
+    imposta({ piano, fogli: { ...stato.fogli, [chiave]: input }, giorno })
     salvaFogli()
   } catch (e) {
+    // L'errore di un download superato non deve comparire sul foglio nuovo.
+    if (!attuale()) return
     const timeout = e instanceof DOMException && e.name === 'TimeoutError'
     const messaggio = e instanceof Error ? e.message : String(e)
     imposta({
@@ -172,7 +221,9 @@ export async function carica(silenzioso = false): Promise<void> {
           : messaggio,
     })
   } finally {
-    imposta({ caricando: false })
+    // Solo l'ultimo download spegne il "caricamento": uno vecchio che finisce
+    // dopo lo toglierebbe mentre quello nuovo è ancora in corso.
+    if (richiesta === ultimaRichiesta) imposta({ caricando: false })
   }
 }
 
