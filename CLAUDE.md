@@ -299,6 +299,8 @@ docker-entrypoint.sh                avvia backend Go in sottofondo + nginx in pr
 nginx.conf                          SPA fallback + cache statica + reverse proxy /api/ e
                                      /admin/ verso il backend Go + header X-Robots-Tag
                                      (sito non indicizzato, vedi Decisioni tecniche) +
+                                     header di sicurezza, CSP di React, IP reale
+                                     (vedi "Revisione completa" in Riscrittura React) +
                                      React alla radice (cache lunga su /assets/), Flutter su
                                      /v1/, /v2/ che rimanda alla radice
 react/                              riscrittura in React, vedi "Riscrittura React (react/)"
@@ -506,7 +508,9 @@ npm run build      # dist/, servita dall'immagine Docker alla radice
     `react/public/flutter_service_worker.js`: cancella le cache `flutter-*`,
     si toglie e ricarica. Da lasciare: con un 404 il browser terrebbe il
     vecchio.
-  - **`/v2/`**: ogni indirizzo rimanda allo stesso alla radice (301), tranne
+  - **`/v2/`**: ogni indirizzo rimanda allo stesso alla radice (301; solo
+    se il resto comincia con una lettera o una cifra, vedi "Revisione
+    completa"), tranne
     `/v2/sw.js` (`react/public/v2/sw.js`), che toglie il service worker
     della vecchia React su `/v2/`. Senza, quello continuerebbe a servire la
     vecchia app dalla cache, e un rimando sul suo script ne farebbe fallire
@@ -596,6 +600,33 @@ npm run build      # dist/, servita dall'immagine Docker alla radice
 - **Popup del browser:** `window.open` va chiamato dentro il clic; con
   contenuti che arrivano dopo (PDF dei comunicati) si apre prima una scheda
   vuota e poi le si cambia indirizzo.
+- **Revisione completa (2026-12-10):** controllo di tutta `react/` (più
+  nginx, Docker e backend dove toccano l'app), con le correzioni scelte
+  dall'utente ("correggi tutto"). Il rapporto completo sta nel secondo
+  cervello dell'utente. Qui le decisioni che restano:
+  - **`/v2/` senza open redirect:** il vecchio `rewrite ^/v2/(.*)$ /$1`
+    trasformava `/v2/%5Cevil.example` in `Location: /\evil.example`, che il
+    browser apre come `https://evil.example/`. Ora il resto dell'indirizzo
+    passa solo se comincia con una lettera o una cifra e ha caratteri da
+    percorso (location a regex); tutto il resto va alla radice.
+  - **Header di sicurezza** per tutto il sito (`nosniff`, `Referrer-Policy`,
+    `Permissions-Policy`, `X-Frame-Options`, `server_tokens off`), e una
+    **CSP** solo per React (`location /` e `/assets/`, dove stanno anche i
+    worker), definita una volta in una `map`. `add_header_inherit merge`
+    (nginx 1.29.3+) fa valere gli header del server anche nei location che
+    ne aggiungono altri: prima andavano ripetuti in ognuno. `connect-src`
+    ammette solo il backend ufficiale, il foglio Google (l'export rimanda a
+    `*.googleusercontent.com`), Nominatim e localhost: un backend scritto a
+    mano o arrivato da un backup non riceve token né password. HSTS sta
+    sull'nginx del server (`config-servi-server`), dove finisce il TLS.
+    Verificato in Chromium: nessuna violazione aprendo le schermate, il
+    foglio Google si scarica.
+  - **IP vero per il limite ai login:** il container vede come mittente
+    l'nginx del server, quindi `X-Real-IP` era lo stesso per tutti e
+    cinque password sbagliate di chiunque bloccavano tutti. Ora
+    `set_real_ip_from` (reti private) + `real_ip_header X-Real-IP`.
+  - **Calendario fuori dai log:** `/api/calendario.ics` porta i turni nella
+    query string, quindi `access_log off` (anche sull'nginx del server).
 
 ---
 
@@ -2479,7 +2510,8 @@ Actions (`build-android.yml`) usa `flutter build apk`.
     `web/index.html` (l'app) sia in `backend/public/admin/index.html` (la
     pagina admin, il caso più sensibile da tenere fuori dall'indice).
   - **Header `X-Robots-Tag: noindex, nofollow` in `nginx.conf`**, a livello
-    di `server` (eredita su `/api/` e `/admin/`, che non hanno un
+    di `server` (dal 2026-12-10 solo lì: `add_header_inherit merge` lo fa
+    valere in tutti i location) (eredita su `/api/` e `/admin/`, che non hanno un
     `add_header` proprio) e ripetuto esplicitamente in `location /` (che ne
     ha già uno per `Cache-Control`: un `location` con almeno un `add_header`
     proprio smette di ereditare quelli del blocco padre, vanno ripetuti
