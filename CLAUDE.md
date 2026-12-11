@@ -373,7 +373,7 @@ react/
     │                          ricerca volontario), tools/ (materiali, ospedali con mappa
     │                          Leaflet caricata a parte, tessere, formazione, comunicati),
     │                          impostazioni/ (backup, navigazione, aspetto, campi, tools,
-    │                          backend, account)
+    │                          backend, account, informativa privacy)
     ├── componenti/           Pagina (barra in alto, indietro, FAB, avviso modifiche non
     │                          salvate), Dialoghi (conferma, testo, avvisi), Tutorial,
     │                          CalendarioMensile, Selettori, Equipaggio, CampiServizio,
@@ -722,6 +722,12 @@ npm run build      # dist/, servita dall'immagine Docker alla radice
     senza account non chiedono niente nemmeno con Ricarica (chi non ha un
     account incolla il link a mano). Gli APK già installati senza questa
     modifica ricevono 401 e la sincronizzazione, che è silenziosa, smette.
+  - **Informativa** in `schermate/impostazioni/Privacy.tsx`
+    (`/impostazioni/privacy`), da Impostazioni e dal modulo di accesso.
+    Titolare: l'utente, come persona (gestisce il VPS). Nome, email e
+    durata dei log stanno in tre costanti in cima al file. L'informativa
+    descrive cosa fa l'app: va aggiornata quando cambia cosa arriva al
+    server o ai servizi esterni (Google, OpenStreetMap, Nominatim).
   - **Avviso prima degli export** (backup JSON, JSON leggibile, CSV): i
     file contengono i dati dei servizi e i nomi dei volontari e non sono
     cifrati. Niente cifratura per scelta dell'utente: il backup deve

@@ -42,6 +42,7 @@ const CambiaPassword = lazy(() => import('./schermate/impostazioni/CambiaPasswor
 const CampiServizio = lazy(() => import('./schermate/impostazioni/CampiServizio'))
 const FormCampo = lazy(() => import('./schermate/impostazioni/FormCampo').then((m) => ({ default: m.FormCampo })))
 const Impostazioni = lazy(() => import('./schermate/impostazioni/Impostazioni'))
+const Privacy = lazy(() => import('./schermate/impostazioni/Privacy'))
 const PianoTurni = lazy(() => import('./schermate/piano/PianoTurni'))
 const RicercaVolontario = lazy(() => import('./schermate/piano/RicercaVolontario'))
 const Statistiche = lazy(() => import('./schermate/Statistiche'))
@@ -185,6 +186,7 @@ function Percorsi(p: {
             <Route path="/impostazioni/campi/nuovo" element={<FormCampo />} />
             <Route path="/impostazioni/campi/:id" element={<FormCampo />} />
             <Route path="/impostazioni/password" element={<CambiaPassword />} />
+            <Route path="/impostazioni/privacy" element={<Privacy />} />
             <Route
               path="/impostazioni"
               element={

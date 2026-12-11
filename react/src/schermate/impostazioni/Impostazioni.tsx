@@ -1,6 +1,7 @@
 import ChevronRight from '@mui/icons-material/ChevronRight'
 import HandymanOutlined from '@mui/icons-material/HandymanOutlined'
 import HomeOutlined from '@mui/icons-material/HomeOutlined'
+import PrivacyTipOutlined from '@mui/icons-material/PrivacyTipOutlined'
 import InstallMobileOutlined from '@mui/icons-material/InstallMobileOutlined'
 import IosShare from '@mui/icons-material/IosShare'
 import PaletteOutlined from '@mui/icons-material/PaletteOutlined'
@@ -89,6 +90,8 @@ export default function Impostazioni(p: Props) {
         <SezioneBackend />
         <Divider sx={{ my: 1.5 }} />
         <SezioneAccount />
+        <Divider sx={{ my: 1.5 }} />
+        <SezioneLink icona={<PrivacyTipOutlined />} titolo="Privacy" onClick={() => void navigate('/impostazioni/privacy')} />
         <Divider sx={{ my: 1.5 }} />
         <Typography color="text.disabled" sx={{ textAlign: 'center', fontSize: 12, py: 1 }}>
           AmbuTurni v{__VERSIONE_APP__} (React) · SQLite {p.statoDb.versioneSqlite}

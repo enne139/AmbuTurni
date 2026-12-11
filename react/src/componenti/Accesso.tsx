@@ -1,7 +1,8 @@
 import LockOutlined from '@mui/icons-material/LockOutlined'
 import PasswordOutlined from '@mui/icons-material/PasswordOutlined'
-import { Box, Button, CircularProgress, Stack, TextField, Typography } from '@mui/material'
+import { Box, Button, CircularProgress, Link, Stack, TextField, Typography } from '@mui/material'
 import { useState, type ReactNode } from 'react'
+import { Link as LinkRouter } from 'react-router'
 import { useStatoApp } from '../stato/StatoApp'
 import { messaggioErroreBackend } from '../utils/backend'
 
@@ -99,6 +100,12 @@ export function ModuloLogin() {
       <Button type="submit" variant="contained" disabled={accedendo} sx={{ mt: 1 }}>
         {accedendo ? <CircularProgress size={18} color="inherit" /> : 'Accedi'}
       </Button>
+      {/* L'account è il momento in cui i dati arrivano al server: l'informativa sta qui. */}
+      <Typography color="text.secondary" sx={{ textAlign: 'center', fontSize: 12 }}>
+        <Link component={LinkRouter} to="/impostazioni/privacy">
+          Come usiamo i dati (privacy)
+        </Link>
+      </Typography>
     </Stack>
   )
 }
