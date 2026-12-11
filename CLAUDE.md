@@ -722,6 +722,10 @@ npm run build      # dist/, servita dall'immagine Docker alla radice
     senza account non chiedono niente nemmeno con Ricarica (chi non ha un
     account incolla il link a mano). Gli APK già installati senza questa
     modifica ricevono 401 e la sincronizzazione, che è silenziosa, smette.
+  - **Avviso prima degli export** (backup JSON, JSON leggibile, CSV): i
+    file contengono i dati dei servizi e i nomi dei volontari e non sono
+    cifrati. Niente cifratura per scelta dell'utente: il backup deve
+    restare leggibile dalla versione Flutter e il CSV da Excel.
 
 ---
 

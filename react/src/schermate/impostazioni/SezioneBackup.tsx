@@ -24,6 +24,16 @@ import { salvaFile, scegliFile } from '../../utils/file'
 
 export function SezioneBackup({ ricaricaPreferenze }: { ricaricaPreferenze: () => void }) {
   const { conferma, avvisa } = useDialoghi()
+  // I file esportati non sono cifrati (devono restare leggibili anche dalla
+  // versione Flutter e da Excel): prima di salvarli si ricorda cosa c'è
+  // dentro, perché un file mandato in chat gira in chiaro.
+  const confermaDatiPersonali = () =>
+    conferma({
+      titolo: 'Il file contiene dati personali',
+      testo:
+        "Dentro ci sono i servizi, con sesso, età e descrizione dei pazienti, e i nomi dei volontari. Chi ha il file legge tutto: tienilo in un posto solo tuo e non mandarlo in chat o per email.",
+      conferma: 'Esporta',
+    })
   const { datiCambiati } = useDati()
   const [occupato, setOccupato] = useState(false)
   // Dati della versione Flutter nello stesso browser: al primo avvio si
@@ -97,12 +107,13 @@ export function SezioneBackup({ ricaricaPreferenze }: { ricaricaPreferenze: () =
               fullWidth
               variant="outlined"
               startIcon={<UploadFile />}
-              onClick={() =>
+              onClick={async () => {
+                if (!(await confermaDatiPersonali())) return
                 void lavoro(async () => {
                   salvaFile(await esportaBackup(db), `ambuturni_backup_${timestampFile()}.json`)
                   return 'Backup salvato.'
                 })
-              }
+              }}
             >
               Esporta JSON
             </Button>
@@ -114,13 +125,14 @@ export function SezioneBackup({ ricaricaPreferenze }: { ricaricaPreferenze: () =
             variant="outlined"
             startIcon={<TableRowsOutlined />}
             sx={secondario}
-            onClick={() =>
+            onClick={async () => {
+              if (!(await confermaDatiPersonali())) return
               void lavoro(async () => {
                 const { contenuto, nome } = await esportaSemplificato(db)
                 salvaFile(contenuto, nome)
                 return 'Export leggibile salvato.'
               })
-            }
+            }}
           >
             Esporta JSON leggibile (turni e assistenze)
           </Button>
@@ -128,13 +140,14 @@ export function SezioneBackup({ ricaricaPreferenze }: { ricaricaPreferenze: () =
             variant="outlined"
             startIcon={<TableChartOutlined />}
             sx={secondario}
-            onClick={() =>
+            onClick={async () => {
+              if (!(await confermaDatiPersonali())) return
               void lavoro(async () => {
                 const { contenuto, nome } = await esportaServiziCsv(db)
                 salvaFile(contenuto, nome, 'text/csv;charset=utf-8')
                 return 'Servizi esportati in CSV.'
               })
-            }
+            }}
           >
             Esporta servizi in CSV (Excel)
           </Button>
