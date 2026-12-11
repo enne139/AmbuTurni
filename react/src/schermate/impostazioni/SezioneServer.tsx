@@ -44,7 +44,7 @@ export function SezioneBackend() {
       </Box>
       <RigaInterruttore
         titolo="Sincronizza fogli turni"
-        testo="Scarica automaticamente i nuovi mesi salvati sul backend nel tool Piano turni."
+        testo="Scarica automaticamente i nuovi mesi salvati sul backend nel tool Piano turni. Serve l'accesso con un account."
         valore={sync}
         onChange={(v) => {
           setSync(v)

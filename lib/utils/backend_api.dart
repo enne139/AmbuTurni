@@ -139,8 +139,10 @@ class BackendApi {
   /// GET /api/fogli — link ai fogli del piano turni mensile salvati sul
   /// backend (pagina admin), come {"chiave": url}: usata per la
   /// sincronizzazione automatica del tool Piano turni (kPrefSyncFogliAttivo).
-  Future<Map<String, String>> getFogli() async {
-    final resp = await _client.get(Uri.parse('$baseUrl/api/fogli')).timeout(_timeout);
+  /// Serve il token di un account: i fogli hanno nomi e turni dei volontari.
+  Future<Map<String, String>> getFogli(String token) async {
+    final resp =
+        await _client.get(Uri.parse('$baseUrl/api/fogli'), headers: _authHeader(token)).timeout(_timeout);
     if (resp.statusCode != 200) _lanciaErrore(resp);
     final decoded = _decodeJson(resp);
     if (decoded is! List) {

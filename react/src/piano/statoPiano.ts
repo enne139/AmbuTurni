@@ -243,11 +243,15 @@ export async function apriFoglioSalvato(chiave: string): Promise<void> {
  * Aggiunge all'archivio i fogli pubblicati sul backend (pagina admin), solo
  * i mesi che mancano: un link già usato non viene mai sovrascritto. In
  * automatico è silenziosa; con [manuale] l'errore arriva a chi ha chiesto.
+ * Senza account non chiede niente, nemmeno a mano: il backend dà i fogli
+ * solo a chi ha fatto l'accesso, e chi non l'ha fatto incolla il link.
  */
 export async function sincronizzaFogli(manuale = false): Promise<number> {
   if (!(leggiBool(PREF.syncFogliAttivo) ?? true)) return 0
+  const token = leggiStringa(PREF.accountToken)
+  if (!token) return 0
   try {
-    const remoti = await new Backend().getFogli()
+    const remoti = await new Backend().getFogli(token)
     const nuovi = Object.fromEntries(Object.entries(remoti).filter(([k]) => !(k in stato.fogli) && !stato.rimossi.includes(k)))
     const quanti = Object.keys(nuovi).length
     if (quanti === 0) return 0

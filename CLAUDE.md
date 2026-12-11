@@ -714,6 +714,14 @@ npm run build      # dist/, servita dall'immagine Docker alla radice
     stato del Piano turni. Avvisi di oxlint accettati: `only-export-components`
     (tocca solo il ricaricamento a caldo in sviluppo) e `set-state-in-effect`
     (letture dal database negli effetti, il caso per cui servono).
+- **Privacy (2026-12-11):** dopo la revisione, su richiesta dell'utente.
+  - **Fogli del piano turni solo con un account:** `GET /api/fogli` passa da
+    `contentAuthMiddleware` (admin o utente-app). I fogli hanno nomi e turni
+    dei volontari, e prima chiunque conoscesse l'indirizzo del server ne
+    leggeva i link. React e Flutter sincronizzano solo con il token, e
+    senza account non chiedono niente nemmeno con Ricarica (chi non ha un
+    account incolla il link a mano). Gli APK già installati senza questa
+    modifica ricevono 401 e la sincronizzazione, che è silenziosa, smette.
 
 ---
 
@@ -1452,7 +1460,8 @@ Actions (`build-android.yml`) usa `flutter build apk`.
   - **Fogli turni sul backend, sincronizzati automaticamente**: nuova
     tabella `fogli_turni` (`chiave` "aaaa-mm" PRIMARY KEY, `url`) con
     lo stesso schema di fiducia di `/api/ospedali` — lettura pubblica
-    (`GET /api/fogli`), scrittura solo da admin (`POST`/`DELETE`, pagina
+    (`GET /api/fogli`; dal 2026-12-11 solo con un account, vedi "Privacy"
+    in Riscrittura React), scrittura solo da admin (`POST`/`DELETE`, pagina
     admin: card dedicata con form chiave+link e tabella). Nessuna scrittura
     dal client: l'app non ha alcun login (solo la pagina admin ce l'ha),
     quindi il client può solo scaricare, mai proporre un link al backend.

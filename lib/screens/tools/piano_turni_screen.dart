@@ -256,9 +256,14 @@ class _PianoTurniScreenState extends State<PianoTurniScreen>
   Future<int> _sincronizzaFogliDalBackend(SharedPreferences prefs,
       {bool manuale = false}) async {
     if (!(prefs.getBool(kPrefSyncFogliAttivo) ?? true)) return 0;
+    // Senza account niente richiesta, nemmeno a mano: il backend dà i fogli
+    // solo a chi ha fatto l'accesso (dalla 1.31.0), gli altri incollano il
+    // link come prima.
+    final token = prefs.getString(kPrefAccountToken);
+    if (token == null) return 0;
     final baseUrl = prefs.getString(kPrefBackendUrl) ?? kBackendUrlDefault;
     try {
-      final remoti = await BackendApi(baseUrl: baseUrl).getFogli();
+      final remoti = await BackendApi(baseUrl: baseUrl).getFogli(token);
       if (!mounted || remoti.isEmpty) return 0;
       final nuovi = {
         for (final entry in remoti.entries)

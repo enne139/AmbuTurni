@@ -479,12 +479,14 @@ func main() {
 
 	// --- FOGLI TURNI ---
 	// Link ai fogli Google Sheets del piano turni mensile (tool "Piano
-	// turni"): lettura pubblica (il client li scarica automaticamente se
-	// l'impostazione "Sincronizza fogli turni" è attiva, di default sì),
-	// scrittura solo da admin — stesso schema di fiducia di /api/ospedali,
-	// niente scrittura lato client (che non ha alcun login).
+	// turni"): il client li scarica automaticamente se l'impostazione
+	// "Sincronizza fogli turni" è attiva (di default sì), scrittura solo da
+	// admin. Lettura solo con un account (admin o utente-app), dal
+	// 2026-12-11: i fogli hanno nomi e turni dei volontari, e prima chiunque
+	// conoscesse l'indirizzo del server poteva leggerne i link. Chi non ha un
+	// account incolla il link a mano, come prima della sincronizzazione.
 
-	mux.HandleFunc("GET /api/fogli", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/fogli", contentAuthMiddleware(func(w http.ResponseWriter, r *http.Request) {
 		lista, err := listFogli(r.Context(), pool)
 		if err != nil {
 			log.Printf("[fogli] errore lista: %v\n", err)
@@ -492,7 +494,7 @@ func main() {
 			return
 		}
 		writeJSON(w, http.StatusOK, lista)
-	})
+	}))
 
 	mux.HandleFunc("POST /api/fogli", authMiddleware(func(w http.ResponseWriter, r *http.Request) {
 		var body struct{ Chiave, Url string }

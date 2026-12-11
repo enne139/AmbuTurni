@@ -118,10 +118,13 @@ export class Backend {
     return (await this.lista('/api/regioni')).filter((v): v is string => typeof v === 'string')
   }
 
-  /** Link ai fogli mensili del piano turni: chiave ("aaaa-mm") -> url. */
-  async getFogli(): Promise<Record<string, string>> {
+  /**
+   * Link ai fogli mensili del piano turni: chiave ("aaaa-mm") -> url. Serve
+   * un account: i fogli hanno nomi e turni dei volontari.
+   */
+  async getFogli(token: string): Promise<Record<string, string>> {
     const fogli: Record<string, string> = {}
-    for (const r of soloOggetti(await this.lista('/api/fogli'))) {
+    for (const r of soloOggetti(await this.lista('/api/fogli', token))) {
       if (typeof r.chiave === 'string' && typeof r.url === 'string') fogli[r.chiave] = r.url
     }
     return fogli

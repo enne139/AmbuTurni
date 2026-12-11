@@ -175,7 +175,7 @@ void main() {
   });
 
   group('getFogli', () {
-    test('chiama GET /api/fogli e restituisce una mappa chiave->url', () async {
+    test('chiama GET /api/fogli con Authorization e restituisce una mappa chiave->url', () async {
       final richieste = <http.Request>[];
       final api = _api(
         _json([
@@ -184,9 +184,10 @@ void main() {
         ], 200),
         richieste,
       );
-      final fogli = await api.getFogli();
+      final fogli = await api.getFogli('abc');
       expect(fogli, {'2026-07': 'https://esempio.it/luglio', '2026-06': 'https://esempio.it/giugno'});
       expect(richieste.single.url.toString(), 'https://backend.test/api/fogli');
+      expect(richieste.single.headers['Authorization'], 'Bearer abc');
     });
 
     test('righe senza chiave o url valide vengono ignorate', () async {
@@ -197,7 +198,7 @@ void main() {
         ], 200),
         [],
       );
-      expect(await api.getFogli(), isEmpty);
+      expect(await api.getFogli('abc'), isEmpty);
     });
   });
 

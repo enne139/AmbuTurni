@@ -870,7 +870,8 @@ async function elimina(id) {
 let fogliCache = [];
 
 async function caricaFogli() {
-  const resp = await fetch('/api/fogli');
+  // Anche la lettura vuole il token: i fogli non sono più pubblici.
+  const resp = await fetch('/api/fogli', { headers: { Authorization: `Bearer ${token()}` } });
   fogliCache = await resp.json();
   renderTabellaGenerica('tabella-fogli', 3, fogliCache, (f) => {
     const riga = document.createElement('tr');

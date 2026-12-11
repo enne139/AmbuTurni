@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { storageFinto } from '../test/storageFinto'
 import { PianoMensile } from './pianoMensile'
-import { carica, chiaveMeseOffset, eliminaFoglio, estraiSheetId, etichettaMese, setUrl, usePiano } from './statoPiano'
+import { carica, chiaveMeseOffset, eliminaFoglio, estraiSheetId, etichettaMese, setUrl, sincronizzaFogli, usePiano } from './statoPiano'
 
 // Lo stato del piano vive nel modulo: i test lo leggono con una sottoscrizione finta.
 let ultimo: ReturnType<typeof usePiano> | null = null
@@ -101,5 +101,28 @@ describe('carica', () => {
     expect(stato().fogli['2026-09']).toBeUndefined()
     expect(dati.has('flutter.piano_turni_cache_2026-09')).toBe(false)
     expect(dati.get('flutter.piano_turni_fogli_rimossi')).toContain('2026-09')
+  })
+})
+
+describe('sincronizzaFogli', () => {
+  it('senza account non chiede niente al server, nemmeno a mano', async () => {
+    storageFinto()
+    const fetch = vi.fn()
+    vi.stubGlobal('fetch', fetch)
+    expect(await sincronizzaFogli(true)).toBe(0)
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it("con l'account manda il token e aggiunge solo i mesi che mancano", async () => {
+    storageFinto({ 'flutter.account_token': '"abc"' })
+    const richieste: RequestInit[] = []
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+      richieste.push(init)
+      return new Response(JSON.stringify([{ chiave: '2027-03', url: `https://docs.google.com/spreadsheets/d/${ID_A}/edit` }]))
+    })
+    expect(await sincronizzaFogli()).toBe(1)
+    expect(new Headers(richieste[0].headers).get('Authorization')).toBe('Bearer abc')
+    expect(stato().fogli['2027-03']).toContain(ID_A)
+    expect(await sincronizzaFogli()).toBe(0)
   })
 })
