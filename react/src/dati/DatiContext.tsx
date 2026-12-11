@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 
 // Contatore delle modifiche ai dati: chi scrive nel database lo fa salire, e
 // le schermate che leggono si ricaricano. Più semplice di una cache per ogni
@@ -14,7 +14,8 @@ const Contesto = createContext<ValoreDati>({ versione: 0, datiCambiati: () => {}
 export function DatiProvider({ children }: { children: ReactNode }) {
   const [versione, setVersione] = useState(0)
   const datiCambiati = useCallback(() => setVersione((v) => v + 1), [])
-  return <Contesto.Provider value={{ versione, datiCambiati }}>{children}</Contesto.Provider>
+  const valore = useMemo(() => ({ versione, datiCambiati }), [versione, datiCambiati])
+  return <Contesto.Provider value={valore}>{children}</Contesto.Provider>
 }
 
 export const useDati = () => useContext(Contesto)

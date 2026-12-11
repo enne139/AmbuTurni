@@ -80,6 +80,35 @@ describe('importaBackup', () => {
   it('restituisce il messaggio di errore per un file non valido', async () => {
     expect(await importaBackup(dbInMemoria(), 'non json', preferenzeFinte().pref)).toBe('File non valido (JSON malformato).')
   })
+
+  it('non tocca niente se una tabella è rovinata o se non ce ne sono', async () => {
+    const db = dbInMemoria()
+    await importaBackup(db, JSON.stringify(backupDiProva), preferenzeFinte().pref)
+    const prima = await db.query('SELECT id FROM turni ORDER BY id')
+    expect(await importaBackup(db, JSON.stringify({ version: 2, turni: {} }), preferenzeFinte().pref)).toBe(
+      'File rovinato: turni non è un elenco di righe. Nessun dato modificato.',
+    )
+    expect(await importaBackup(db, JSON.stringify({ version: 2 }), preferenzeFinte().pref)).toBe(
+      'Il file non contiene dati di AmbuTurni da importare. Nessun dato modificato.',
+    )
+    expect(await db.query('SELECT id FROM turni ORDER BY id')).toEqual(prima)
+  })
+})
+
+describe('preferenzeLocali', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it("non ripristina l'indirizzo del backend dal backup", () => {
+    const salvate = new Map<string, string>()
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => salvate.get(k) ?? null,
+      setItem: (k: string, v: string) => salvate.set(k, v),
+      removeItem: (k: string) => salvate.delete(k),
+    })
+    preferenzeLocali.ripristina({ backend_url: 'https://altro.example/', piano_turni_url: 'https://docs.google.com/x' })
+    expect(salvate.has('flutter.backend_url')).toBe(false)
+    expect(salvate.get('flutter.piano_turni_url')).toBe('"https://docs.google.com/x"')
+  })
 })
 
 describe('esportaBackup', () => {
@@ -97,7 +126,11 @@ describe('esportaBackup', () => {
 
     const altro = dbInMemoria()
     await importaBackup(altro, JSON.stringify(esportato), preferenzeFinte().pref)
-    expect(await altro.query('SELECT * FROM servizi')).toEqual(await db.query('SELECT * FROM servizi'))
+    // Tutto il contenuto, non solo i servizi: turni (numeri ricalcolati
+    // compresi) e campi devono tornare identici.
+    for (const tabella of ['servizi', 'turni', 'campi_servizio', 'persone', 'associazioni']) {
+      expect(await altro.query(`SELECT * FROM ${tabella} ORDER BY id`)).toEqual(await db.query(`SELECT * FROM ${tabella} ORDER BY id`))
+    }
   })
 })
 

@@ -12,7 +12,6 @@ import {
   assistenzaDaRiga,
   CAMPI_EQUIPAGGIO,
   decodificaCampi,
-  decodificaListaId,
   materialeUsatoDaRiga,
   ospedaleDaRiga,
   servizioDaRiga,
@@ -48,11 +47,18 @@ const adesso = () => new Date().toISOString()
 /** Sfugge % e _ per LIKE, da usare con ESCAPE '\'. */
 const sfuggiLike = (q: string) => q.replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_')
 
+/**
+ * Nome di colonna tra virgolette. Oggi le chiavi arrivano solo da questo
+ * file, ma un nome preso da altrove (un file importato) non deve poter
+ * cambiare la query.
+ */
+const col = (nome: string) => `"${nome.replaceAll('"', '""')}"`
+
 /** UPDATE di una riga per id coi valori dati. */
 function update(tabella: string, valori: Record<string, Valore>, id: string): Istruzione {
   const colonne = Object.keys(valori)
   return {
-    sql: `UPDATE ${tabella} SET ${colonne.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`,
+    sql: `UPDATE ${tabella} SET ${colonne.map((c) => `${col(c)} = ?`).join(', ')} WHERE id = ?`,
     params: [...colonne.map((c) => valori[c]), id],
   }
 }
@@ -60,9 +66,44 @@ function update(tabella: string, valori: Record<string, Valore>, id: string): Is
 function insert(tabella: string, valori: Record<string, Valore>): Istruzione {
   const colonne = Object.keys(valori)
   return {
-    sql: `INSERT INTO ${tabella} (${colonne.join(', ')}) VALUES (${colonne.map(() => '?').join(', ')})`,
+    sql: `INSERT INTO ${tabella} (${colonne.map(col).join(', ')}) VALUES (${colonne.map(() => '?').join(', ')})`,
     params: colonne.map((c) => valori[c]),
   }
+}
+
+/**
+ * INSERT di [nuova], o UPDATE con [aggiorna] se l'id c'è già, in una sola
+ * istruzione. Prima si controllava "esiste?" e poi si scriveva in due
+ * passi: con un doppio tocco su Salva il secondo INSERT falliva per chiave
+ * doppia. Non REPLACE: cancellerebbe la riga, e con lei a cascata i servizi
+ * di un turno.
+ */
+function upsert(tabella: string, nuova: Record<string, Valore>, aggiorna: Record<string, Valore>): Istruzione {
+  const colonne = Object.keys(nuova)
+  const daAggiornare = Object.keys(aggiorna)
+  return {
+    sql: `INSERT INTO ${tabella} (${colonne.map(col).join(', ')}) VALUES (${colonne.map(() => '?').join(', ')})
+          ON CONFLICT(id) DO UPDATE SET ${daAggiornare.map((c) => `${col(c)} = ?`).join(', ')}`,
+    params: [...colonne.map((c) => nuova[c]), ...daAggiornare.map((c) => aggiorna[c])],
+  }
+}
+
+/** Ordine per un elemento nuovo in fondo: il massimo più uno, non il conteggio (con buchi darebbe doppioni). */
+async function prossimoOrdine(db: Db, tabella: string, dove = '', params: Valore[] = []): Promise<number> {
+  const [{ n }] = await db.query<{ n: number | null }>(`SELECT MAX(ordine) + 1 AS n FROM ${tabella} ${dove}`, params)
+  return n ?? 0
+}
+
+/**
+ * Scambia due elementi vicini di un elenco ordinato, riscrivendo l'ordine di
+ * tutti con la loro posizione. Scrivere solo i due indici non bastava: dopo
+ * un'eliminazione (buchi) o un import (doppioni) lo scambio poteva non
+ * cambiare niente di visibile.
+ */
+function riordina(tabella: string, ids: string[], da: number, a: number): Istruzione[] {
+  const nuovi = [...ids]
+  ;[nuovi[da], nuovi[a]] = [nuovi[a], nuovi[da]]
+  return nuovi.map((id, i) => ({ sql: `UPDATE ${tabella} SET ordine = ? WHERE id = ?`, params: [i, id] }))
 }
 
 const esegui = (db: Db, i: Istruzione) => db.exec(i.sql, i.params)
@@ -209,8 +250,8 @@ export async function getTipologieTurno(db: Db): Promise<TipologiaTurno[]> {
 export async function saveTipologiaTurno(db: Db, nome: string, colore: string | null, id: string | null = null): Promise<void> {
   const ora = adesso()
   if (id === null) {
-    const [{ n }] = await db.query<{ n: number }>('SELECT COUNT(*) AS n FROM tipologie_turno')
-    await esegui(db, insert('tipologie_turno', { id: nuovoId(), nome, ordine: n, colore, created_at: ora, updated_at: ora, is_synced: 0 }))
+    const ordine = await prossimoOrdine(db, 'tipologie_turno')
+    await esegui(db, insert('tipologie_turno', { id: nuovoId(), nome, ordine, colore, created_at: ora, updated_at: ora, is_synced: 0 }))
   } else {
     await esegui(db, update('tipologie_turno', { nome, colore, updated_at: ora, is_synced: 0 }, id))
   }
@@ -220,10 +261,7 @@ export async function saveTipologiaTurno(db: Db, nome: string, colore: string | 
 export async function spostaTipologia(db: Db, da: number, a: number): Promise<void> {
   const lista = await getTipologieTurno(db)
   if (da < 0 || da >= lista.length || a < 0 || a >= lista.length) return
-  await db.blocco([
-    { sql: 'UPDATE tipologie_turno SET ordine = ? WHERE id = ?', params: [a, lista[da].id] },
-    { sql: 'UPDATE tipologie_turno SET ordine = ? WHERE id = ?', params: [da, lista[a].id] },
-  ])
+  await db.blocco(riordina('tipologie_turno', lista.map((t) => t.id), da, a))
 }
 
 // --- Conteggi delle anagrafiche (contatore accanto a ogni voce) ----------------
@@ -266,12 +304,20 @@ export async function contaOccorrenzeAssociazioni(db: Db): Promise<Map<string, n
   return risultato
 }
 
+/**
+ * Turni in cui compare ogni tipologia. Conta SQLite con json_each, invece di
+ * rileggere e decodificare in JavaScript la colonna di tutti i turni a ogni
+ * modifica. Il CASE salta le liste rovinate (json_each su un testo non
+ * valido farebbe fallire tutta la query), come faceva decodificaListaId.
+ */
 export async function contaOccorrenzeTipologie(db: Db): Promise<Map<string, number>> {
-  const risultato = new Map<string, number>()
-  for (const r of await db.query('SELECT tipologie FROM turni')) {
-    for (const id of decodificaListaId(r.tipologie)) risultato.set(id, (risultato.get(id) ?? 0) + 1)
-  }
-  return risultato
+  const righe = await db.query<{ id: string; cnt: number }>(
+    `SELECT j.value AS id, COUNT(DISTINCT t.id) AS cnt
+     FROM turni t, json_each(CASE WHEN json_valid(t.tipologie) AND json_type(t.tipologie) = 'array' THEN t.tipologie ELSE '[]' END) j
+     WHERE j.type = 'text'
+     GROUP BY j.value`,
+  )
+  return new Map(righe.map((r) => [r.id, r.cnt]))
 }
 
 // --- Turni ---------------------------------------------------------------------
@@ -374,13 +420,10 @@ export async function saveTurno(db: Db, turno: Turno): Promise<void> {
     updated_at: ora,
     is_synced: 0,
   }
-  const istruzioni: Istruzione[] = []
-  if (esistente.length === 0) {
-    istruzioni.push(insert('turni', { id: turno.id, ...valori, num_servizi: turno.num_servizi, created_at: turno.created_at ?? ora }))
-  } else {
-    istruzioni.push(update('turni', valori, turno.id))
-  }
-  istruzioni.push(...ricalcolaNumerazione('turni', turno.associazione_id))
+  const istruzioni: Istruzione[] = [
+    upsert('turni', { id: turno.id, ...valori, num_servizi: turno.num_servizi, created_at: turno.created_at ?? ora }, valori),
+    ...ricalcolaNumerazione('turni', turno.associazione_id),
+  ]
   const vecchia = esistente[0]?.associazione_id ?? null
   if (vecchia !== null && vecchia !== turno.associazione_id) istruzioni.push(...ricalcolaNumerazione('turni', vecchia))
   await db.blocco(istruzioni)
@@ -423,9 +466,12 @@ export async function saveServizio(db: Db, s: Servizio): Promise<void> {
     updated_at: ora,
     is_synced: 0,
   }
+  // Un servizio nuovo va in fondo: l'ordine si calcola qui e non arriva dalla
+  // schermata (il numero di servizi dava doppioni dopo un'eliminazione).
   const esiste = (await db.query('SELECT id FROM servizi WHERE id = ?', [s.id])).length > 0
+  const ordine = esiste ? s.ordine : await prossimoOrdine(db, 'servizi', 'WHERE turno_id = ?', [s.turno_id])
   await db.blocco([
-    esiste ? update('servizi', valori, s.id) : insert('servizi', { id: s.id, ...valori, created_at: ora }),
+    upsert('servizi', { id: s.id, ...valori, ordine, created_at: ora }, valori),
     aggiornaNumServizi(s.turno_id),
   ])
 }
@@ -438,10 +484,7 @@ export async function deleteServizio(db: Db, id: string, turnoId: string): Promi
 export async function spostaServizio(db: Db, turnoId: string, da: number, a: number): Promise<void> {
   const servizi = await getServizi(db, turnoId)
   if (da < 0 || da >= servizi.length || a < 0 || a >= servizi.length) return
-  await db.blocco([
-    { sql: 'UPDATE servizi SET ordine = ? WHERE id = ?', params: [a, servizi[da].id] },
-    { sql: 'UPDATE servizi SET ordine = ? WHERE id = ?', params: [da, servizi[a].id] },
-  ])
+  await db.blocco(riordina('servizi', servizi.map((x) => x.id), da, a))
 }
 
 // --- Campi personalizzati dei servizi -------------------------------------------
@@ -450,15 +493,28 @@ export async function getCampiServizio(db: Db): Promise<CampoServizio[]> {
   return (await db.query('SELECT * FROM campi_servizio ORDER BY ordine ASC, nome ASC')).map(campoDaRiga)
 }
 
-/** Servizi che hanno un valore per [campoId], con la mappa dei campi decodificata. */
-async function serviziConValore(db: Db, campoId: string): Promise<{ id: string; campi: Record<string, unknown> }[]> {
-  const righe = await db.query<{ id: string; campi: string | null }>(
-    "SELECT id, campi FROM servizi WHERE campi IS NOT NULL AND campi != '{}'",
+/**
+ * Servizi che hanno un valore per [campoId], con la mappa dei campi
+ * decodificata e il testo letto (per aggiornaValori). Il filtro lo fa
+ * SQLite: prima si decodificavano in JavaScript tutti i servizi con almeno
+ * un campo. Il CASE salta i JSON rovinati, che decodificaCampi ignorava.
+ */
+async function serviziConValore(db: Db, campoId: string): Promise<{ id: string; testo: string; campi: Record<string, unknown> }[]> {
+  const percorso = `$."${campoId.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`
+  const righe = await db.query<{ id: string; campi: string }>(
+    'SELECT id, campi FROM servizi WHERE CASE WHEN json_valid(campi) THEN json_type(campi, ?) END IS NOT NULL',
+    [percorso],
   )
-  return righe.map((r) => ({ id: r.id, campi: decodificaCampi(r.campi) })).filter((s) => campoId in s.campi)
+  return righe.map((r) => ({ id: r.id, testo: r.campi, campi: decodificaCampi(r.campi) })).filter((s) => campoId in s.campi)
 }
 
-/** Sostituisce nei servizi il valore del campo (null = togliere), solo dove cambia. */
+/**
+ * Sostituisce nei servizi il valore del campo (null = togliere), solo dove
+ * cambia. Ogni UPDATE scrive solo se il servizio è ancora quello letto
+ * (`AND campi = ?`): tra la lettura e la scrittura l'app può salvare un
+ * servizio, e prima la conversione riscriveva il JSON vecchio cancellando
+ * il valore appena salvato.
+ */
 async function aggiornaValori(db: Db, campoId: string, nuovoValore: (v: unknown) => unknown): Promise<Istruzione[]> {
   const ora = adesso()
   const istruzioni: Istruzione[] = []
@@ -468,7 +524,10 @@ async function aggiornaValori(db: Db, campoId: string, nuovoValore: (v: unknown)
     if (stessoValoreCampo(nuovo, vecchio)) continue
     if (nuovo === null || nuovo === undefined) delete s.campi[campoId]
     else s.campi[campoId] = nuovo
-    istruzioni.push(update('servizi', { campi: JSON.stringify(s.campi), updated_at: ora }, s.id))
+    istruzioni.push({
+      sql: 'UPDATE servizi SET campi = ?, updated_at = ? WHERE id = ? AND campi = ?',
+      params: [JSON.stringify(s.campi), ora, s.id, s.testo],
+    })
   }
   return istruzioni
 }
@@ -486,8 +545,8 @@ export async function saveCampoServizio(db: Db, campo: CampoServizio): Promise<v
   const ora = adesso()
   const righe = await db.query('SELECT * FROM campi_servizio WHERE id = ?', [campo.id])
   if (righe.length === 0) {
-    const [{ n }] = await db.query<{ n: number }>('SELECT COUNT(*) AS n FROM campi_servizio')
-    await esegui(db, insert('campi_servizio', { id: campo.id, ...valoriCampo(campo), ordine: n, created_at: ora, updated_at: ora }))
+    const ordine = await prossimoOrdine(db, 'campi_servizio')
+    await esegui(db, insert('campi_servizio', { id: campo.id, ...valoriCampo(campo), ordine, created_at: ora, updated_at: ora }))
     return
   }
   const vecchio = campoDaRiga(righe[0])
@@ -608,7 +667,7 @@ export async function saveAssistenza(db: Db, a: Assistenza): Promise<void> {
   const esistente = await db.query<{ associazione_id: string | null }>('SELECT associazione_id FROM assistenze WHERE id = ?', [a.id])
   const valori: Record<string, Valore> = { ...valoriAttivita(a), updated_at: ora, is_synced: 0 }
   const istruzioni: Istruzione[] = [
-    esistente.length === 0 ? insert('assistenze', { id: a.id, ...valori, created_at: a.created_at ?? ora }) : update('assistenze', valori, a.id),
+    upsert('assistenze', { id: a.id, ...valori, created_at: a.created_at ?? ora }, valori),
     ...ricalcolaNumerazione('assistenze', a.associazione_id),
   ]
   const vecchia = esistente[0]?.associazione_id ?? null
@@ -675,8 +734,17 @@ export async function getMaterialiUsati(db: Db): Promise<MaterialeUsato[]> {
   return righe.map(materialeUsatoDaRiga)
 }
 
-export async function aggiornaQuantitaMaterialeUsato(db: Db, id: string, quantita: number): Promise<void> {
-  await esegui(db, update('materiali_usati', { quantita, updated_at: adesso(), is_synced: 0 }, id))
+/**
+ * Aggiunge [delta] alla quantità (minimo 1). Il conto lo fa SQLite sul valore
+ * salvato: prima la schermata scriveva "quantità mostrata + 1", e due tocchi
+ * su + prima del ricaricamento scrivevano lo stesso numero.
+ */
+export async function variaQuantitaMaterialeUsato(db: Db, id: string, delta: number): Promise<void> {
+  await db.exec('UPDATE materiali_usati SET quantita = MAX(1, quantita + ?), updated_at = ?, is_synced = 0 WHERE id = ?', [
+    delta,
+    adesso(),
+    id,
+  ])
 }
 
 export async function saveMaterialeUsato(db: Db, m: MaterialeUsato): Promise<void> {

@@ -21,14 +21,12 @@ export const TIPO = {
   sessoEta: 'SESSO_ETA',
 } as const
 
-export const ID_CAMPO_SESSO_ETA = 'sesso_eta'
-
 /** Tipi che si possono scegliere creando un campo (lo speciale no). */
 export const TIPI_CAMPO: string[] = [
   TIPO.tendina, TIPO.colori, TIPO.testo, TIPO.numero, TIPO.orario, TIPO.combo, TIPO.comboRicerca, TIPO.tabellaOrari,
 ]
 
-export const tipoMultiplo = (tipo: string) => tipo === TIPO.combo || tipo === TIPO.comboRicerca
+const tipoMultiplo = (tipo: string) => tipo === TIPO.combo || tipo === TIPO.comboRicerca
 
 /** Tipi con un elenco di valori da impostare. */
 export const tipoConOpzioni = (tipo: string) =>
@@ -78,7 +76,6 @@ export interface CampoServizio {
 }
 
 export const campoSpeciale = (c: Pick<CampoServizio, 'tipo'>) => c.tipo === TIPO.sessoEta
-export const campoHaOpzioni = (c: Pick<CampoServizio, 'tipo'>) => tipoConOpzioni(c.tipo)
 
 /**
  * false per un tipo che questa versione non conosce (un backup di una
@@ -249,4 +246,10 @@ export function campoDaRiga(r: Riga): CampoServizio {
 /** Le opzioni come le salva la versione Flutter: `colore` solo se c'è. */
 export function opzioniInJson(opzioni: OpzioneCampo[]): string {
   return JSON.stringify(opzioni.map((o) => (o.colore ? { id: o.id, nome: o.nome, colore: o.colore } : { id: o.id, nome: o.nome })))
+}
+
+/** Primo colore della palette che nessuno usa ancora (il primo se sono tutti presi): ogni valore nuovo ne ha uno diverso. */
+export function coloreLibero(usati: Iterable<string | null | undefined>, palette: readonly string[]): string {
+  const presi = new Set(usati)
+  return palette.find((c) => !presi.has(c)) ?? palette[0]
 }

@@ -96,6 +96,15 @@ async function apri(): Promise<DbAperto> {
       }
     } catch (e) {
       erroreImportFlutter = erroreFlutter(e)
+      // Una copia interrotta a metà (per esempio memoria piena) può lasciare
+      // il file: al prossimo avvio sembrerebbe un database già usato e
+      // l'import non si riproverebbe più. Senza file, si riparte da vuoto
+      // adesso e si riprova al prossimo avvio.
+      try {
+        pool.unlink(NOME_FILE)
+      } catch {
+        // Il file non c'era.
+      }
     }
   }
   let db = new pool.OpfsSAHPoolDb(NOME_FILE)
@@ -137,10 +146,21 @@ async function importaDaFlutter(aperto: DbAperto): Promise<void> {
     aperto.db = new pool.OpfsSAHPoolDb(NOME_FILE)
     preparaDatabase(aperto.db)
   } catch (e) {
-    aperto.db.close()
-    await pool.importDb(NOME_FILE, prima)
-    aperto.db = new pool.OpfsSAHPoolDb(NOME_FILE)
-    preparaDatabase(aperto.db)
+    // Si rimettono i dati di prima. Se fallisce anche questo (per esempio
+    // memoria piena) il messaggio lo dice, invece di promettere dati che non
+    // ci sono: l'app va ricaricata, e la copia di prima resta in `prima`
+    // solo fino ad allora.
+    try {
+      aperto.db.close()
+      await pool.importDb(NOME_FILE, prima)
+      aperto.db = new pool.OpfsSAHPoolDb(NOME_FILE)
+      preparaDatabase(aperto.db)
+    } catch (e2) {
+      throw new Error(
+        `${erroreFlutter(e)} Non sono riuscito nemmeno a rimettere i dati di prima (${testoErrore(e2)}): ricarica la pagina e, se mancano, importa un backup.`,
+        { cause: e2 },
+      )
+    }
     throw new Error(`${erroreFlutter(e)} Restano i dati di prima.`, { cause: e })
   }
 }
@@ -149,7 +169,9 @@ const pronto = apri()
 let coda: Promise<void> = Promise.resolve()
 
 self.onmessage = (evento: MessageEvent<Richiesta>) => {
-  coda = coda.then(() => rispondi(evento.data))
+  // Il catch tiene viva la coda: una promessa rifiutata qui fermerebbe per
+  // sempre tutti i messaggi successivi, senza errori visibili.
+  coda = coda.then(() => rispondi(evento.data)).catch((e: unknown) => console.error('[db] messaggio non gestito:', e))
 }
 
 async function rispondi(richiesta: Richiesta): Promise<void> {
@@ -182,5 +204,11 @@ async function rispondi(richiesta: Richiesta): Promise<void> {
   } catch (e) {
     risposta = { id: richiesta.id, ok: false, errore: testoErrore(e) }
   }
-  self.postMessage(risposta)
+  try {
+    self.postMessage(risposta)
+  } catch (e) {
+    // Un risultato che non si può copiare nel messaggio (DataCloneError):
+    // la pagina riceve almeno l'errore, invece di aspettare per sempre.
+    self.postMessage({ id: richiesta.id, ok: false, errore: testoErrore(e) } satisfies Risposta)
+  }
 }

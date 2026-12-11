@@ -97,7 +97,7 @@ export default function CampiServizio() {
     const testo = await scegliFile()
     if (testo === null) return
     try {
-      avvisa(await importaCampiServizio(db, testo))
+      avvisa(await importaCampiServizio(db, testo, PALETTE))
     } catch (e) {
       avvisa(`Errore import: ${messaggio(e)}`)
     }

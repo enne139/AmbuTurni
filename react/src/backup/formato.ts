@@ -2,6 +2,8 @@
 // Qui c'è solo la parte che non tocca il database: leggere il file, controllarlo
 // e normalizzare le righe dei formati vecchi. Si testa senza browser.
 
+import { due } from '../utils/format'
+
 /** Versione del formato scritta nei backup esportati (vedi backup.dart). */
 export const VERSIONE_BACKUP = 2
 
@@ -87,6 +89,9 @@ export function leggiBackup(testo: string): BackupLetto {
   const versioneGrezza = payload.version
   let versione: number
   if (versioneGrezza === undefined || versioneGrezza === null) versione = 0
+  // Unica differenza voluta da Flutter: "version": 2.0 qui vale 2 (dopo
+  // JSON.parse non si distingue da 2), là è un double e viene rifiutato.
+  // Nessun backup vero lo scrive così, e accettarlo non fa danni.
   else if (typeof versioneGrezza === 'number' && Number.isInteger(versioneGrezza)) versione = versioneGrezza
   else return { ok: false, messaggio: 'File non valido: il campo "version" non è un numero.' }
   if (versione < 1) return { ok: false, messaggio: `Formato backup non supportato (versione ${versione}).` }
@@ -166,6 +171,5 @@ function descrizioneInOrario(riga: RigaBackup): RigaBackup {
 
 /** Timestamp leggibile per i nomi dei file esportati (AAAAMMGG_HH_MM). */
 export function timestampFile(adesso = new Date()): string {
-  const due = (n: number) => String(n).padStart(2, '0')
   return `${adesso.getFullYear()}${due(adesso.getMonth() + 1)}${due(adesso.getDate())}_${due(adesso.getHours())}_${due(adesso.getMinutes())}`
 }

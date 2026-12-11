@@ -1,7 +1,6 @@
-import { campoSpeciale, TIPI_CAMPO, TIPO, tipoConOpzioni, type CampoServizio, type OpzioneCampo } from '../dati/campi'
+import { campoSpeciale, coloreLibero, TIPI_CAMPO, TIPO, tipoConOpzioni, type CampoServizio, type OpzioneCampo } from '../dati/campi'
 import { getCampiServizio, nuovoId, salvaListaCampiServizio } from '../dati/helpers'
 import type { Db } from '../db/tipi'
-import { PALETTE } from '../tema'
 import { timestampFile } from './formato'
 
 // Condividere la lista dei campi personalizzati con un file
@@ -173,10 +172,6 @@ function unisciOpzioni(locali: OpzioneCampo[], daFile: OpzioneCampo[], tipo: str
   const colori = tipo === TIPO.colori
   const usati = new Set<string>()
   const risultato: OpzioneCampo[] = []
-  const coloreLibero = () => {
-    const presi = new Set(risultato.map((o) => o.colore))
-    return palette.find((c) => !presi.has(c)) ?? palette[0]
-  }
   const trova = (f: OpzioneCampo) =>
     locali.find((l) => !usati.has(l.id) && l.id === f.id) ??
     locali.find((l) => !usati.has(l.id) && l.nome.toLowerCase() === f.nome.toLowerCase())
@@ -186,11 +181,11 @@ function unisciOpzioni(locali: OpzioneCampo[], daFile: OpzioneCampo[], tipo: str
     if (l) usati.add(l.id)
     const id = l?.id ?? (idLocali.has(f.id) ? nuovoId() : f.id)
     if (risultato.some((o) => o.nome.toLowerCase() === f.nome.toLowerCase())) continue // doppione nel file
-    risultato.push({ id, nome: f.nome, colore: colori ? (f.colore ?? l?.colore ?? coloreLibero()) : null })
+    risultato.push({ id, nome: f.nome, colore: colori ? (f.colore ?? l?.colore ?? coloreLibero(risultato.map((o) => o.colore), palette)) : null })
   }
   for (const l of locali) {
     if (usati.has(l.id)) continue
-    risultato.push({ id: l.id, nome: l.nome, colore: colori ? (l.colore ?? coloreLibero()) : null })
+    risultato.push({ id: l.id, nome: l.nome, colore: colori ? (l.colore ?? coloreLibero(risultato.map((o) => o.colore), palette)) : null })
   }
   return risultato
 }
@@ -199,8 +194,12 @@ export async function esportaCampiServizio(db: Db): Promise<{ contenuto: string;
   return { contenuto: campiInJson(await getCampiServizio(db)), nome: `ambuturni_campi_${timestampFile()}.json` }
 }
 
-/** Importa e unisce senza chiedere conferma: per come è fatta l'unione nessun valore va perso. */
-export async function importaCampiServizio(db: Db, testo: string): Promise<string> {
+/**
+ * Importa e unisce senza chiedere conferma: per come è fatta l'unione nessun
+ * valore va perso. La palette dei colori la passa la schermata: il backup
+ * non dipende dal tema dell'interfaccia.
+ */
+export async function importaCampiServizio(db: Db, testo: string, palette: string[]): Promise<string> {
   let letti: { campi: CampoServizio[]; scartati: number }
   try {
     letti = campiDaJson(testo)
@@ -208,7 +207,7 @@ export async function importaCampiServizio(db: Db, testo: string): Promise<strin
     return e instanceof Error ? e.message : String(e)
   }
   if (letti.campi.length === 0) return 'Il file non contiene nessun campo da importare.'
-  const esito = unisciCampi(await getCampiServizio(db), letti.campi, PALETTE)
+  const esito = unisciCampi(await getCampiServizio(db), letti.campi, palette)
   await salvaListaCampiServizio(db, esito.campi)
   const parti = [
     ...(esito.aggiornati > 0 ? [`${esito.aggiornati} aggiornati`] : []),

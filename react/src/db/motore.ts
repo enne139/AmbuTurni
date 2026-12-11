@@ -1,5 +1,5 @@
 import type { Database } from '@sqlite.org/sqlite-wasm'
-import { CAMPI_SERVIZIO_INIZIALI, MIGRAZIONI, SCHEMA_V20, VERSIONE_DB } from './schema'
+import { CAMPI_SERVIZIO_INIZIALI, MIGRAZIONI, SCHEMA_V20, VERSIONE_DB, VERSIONE_SCHEMA_BASE } from './schema'
 import type { EsitoBlocco, Istruzione, Riga, Valore } from './tipi'
 
 // Parte sincrona del database, sopra l'API oo1 di SQLite Wasm. Gira dentro il
@@ -10,28 +10,34 @@ import type { EsitoBlocco, Istruzione, Riga, Valore } from './tipi'
  * Porta un database appena aperto alla versione corrente: schema completo se
  * è nuovo, altrimenti le migrazioni mancanti, ognuna nella sua transazione.
  * Accende anche le foreign key, che in SQLite valgono per connessione.
+ * Migrazioni e versione si possono passare per i test; l'app usa quelle di
+ * schema.ts.
  */
-export function preparaDatabase(db: Database): void {
+export function preparaDatabase(db: Database, migrazioni = MIGRAZIONI, versioneDb = VERSIONE_DB): void {
   db.exec('PRAGMA foreign_keys = ON')
-  const versione = Number(db.selectValue('PRAGMA user_version') ?? 0)
+  let versione = Number(db.selectValue('PRAGMA user_version') ?? 0)
   if (versione === 0) {
+    // Database nuovo: schema della v20, poi le stesse migrazioni di un
+    // database esistente. Prima qui si scriveva subito VERSIONE_DB: con la
+    // prima migrazione (v21) un'installazione nuova sarebbe rimasta con lo
+    // schema v20 segnato come v21, e la migrazione non sarebbe mai girata.
     db.transaction(() => {
       db.exec(SCHEMA_V20)
       inserisciCampiIniziali(db)
-      db.exec(`PRAGMA user_version = ${VERSIONE_DB}`)
+      db.exec(`PRAGMA user_version = ${VERSIONE_SCHEMA_BASE}`)
     })
-    return
+    versione = VERSIONE_SCHEMA_BASE
   }
-  if (versione > VERSIONE_DB) {
+  if (versione > versioneDb) {
     // Database scritto da una versione più nuova dell'app (per esempio dopo
     // un ritorno a una release precedente): meglio fermarsi che scriverci
     // sopra con uno schema che non si conosce.
     throw new Error(
-      `Il database è della versione ${versione}, questa app arriva alla ${VERSIONE_DB}. Aggiorna l'app.`,
+      `Il database è della versione ${versione}, questa app arriva alla ${versioneDb}. Aggiorna l'app.`,
     )
   }
-  for (let v = versione + 1; v <= VERSIONE_DB; v++) {
-    const sql = MIGRAZIONI[v]
+  for (let v = versione + 1; v <= versioneDb; v++) {
+    const sql = migrazioni[v]
     if (sql === undefined) throw new Error(`Manca la migrazione alla versione ${v}.`)
     db.transaction(() => {
       db.exec(sql)

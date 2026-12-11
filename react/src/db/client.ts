@@ -25,6 +25,20 @@ function invia<T>(richiesta: SenzaId<Richiesta>): Promise<T> {
       if (risposta.ok) attesa.risolvi(risposta.risultato)
       else attesa.rifiuta(new Error(risposta.errore))
     }
+    // Worker che non parte (file non scaricato) o che muore (memoria): le
+    // richieste in attesa finiscono con un errore invece di lasciare l'app
+    // sul caricamento per sempre. La prossima richiesta prova un worker nuovo.
+    const fallito = (messaggio: string) => {
+      worker?.terminate()
+      worker = null
+      for (const attesa of inAttesa.values()) attesa.rifiuta(new Error(messaggio))
+      inAttesa.clear()
+    }
+    worker.onerror = (e) => {
+      e.preventDefault()
+      fallito(`Il database si è fermato: ${e.message || 'errore del worker'}. Ricarica la pagina.`)
+    }
+    worker.onmessageerror = () => fallito('Risposta del database illeggibile. Ricarica la pagina.')
   }
   const id = prossimoId++
   return new Promise<T>((risolvi, rifiuta) => {

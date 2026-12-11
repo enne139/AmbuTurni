@@ -3,6 +3,11 @@ import { dbInMemoria } from '../test/dbMemoria'
 import { TIPO } from './campi'
 import {
   contaOccorrenzePersone,
+  contaOccorrenzeTipologie,
+  getTipologieTurno,
+  saveTipologiaTurno,
+  spostaServizio,
+  spostaTipologia,
   contaValoriNonPiuValidi,
   deleteCampoServizio,
   deleteServizio,
@@ -119,5 +124,46 @@ describe('anagrafiche', () => {
     const [nuovo, sp] = await getOspedali(db)
     expect(nuovo.nome).toBe('Nuovo')
     expect(sp).toMatchObject({ nome: 'San Paolo', via: 'Via Roma 1', citta: 'Savona', lat: 44.3, regione: 'Liguria' })
+  })
+})
+
+describe('ordine e salvataggi ripetuti', () => {
+  it('un servizio nuovo va in fondo anche dopo un’eliminazione, e lo scambio funziona con i buchi', async () => {
+    const db = dbInMemoria()
+    await saveTurno(db, turnoVuoto('t', '2026-11-02'))
+    for (const id of ['a', 'b', 'c']) await saveServizio(db, servizio(id, 't'))
+    await deleteServizio(db, 'a', 't')
+    await saveServizio(db, servizio('d', 't'))
+    expect((await getServizi(db, 't')).map((s) => [s.id, s.ordine])).toEqual([['b', 1], ['c', 2], ['d', 3]])
+    await spostaServizio(db, 't', 2, 1)
+    expect((await getServizi(db, 't')).map((s) => s.id)).toEqual(['b', 'd', 'c'])
+  })
+
+  it('due salvataggi dello stesso servizio nuovo non danno errore', async () => {
+    const db = dbInMemoria()
+    await saveTurno(db, turnoVuoto('t', '2026-11-02'))
+    await Promise.all([saveServizio(db, servizio('s', 't')), saveServizio(db, servizio('s', 't'))])
+    await Promise.all([saveTurno(db, turnoVuoto('t2', '2026-11-03')), saveTurno(db, turnoVuoto('t2', '2026-11-03'))])
+    expect((await getServizi(db, 't')).length).toBe(1)
+  })
+
+  it('tipologie: nuova in fondo, scambio con doppioni, conteggi senza liste rovinate', async () => {
+    const db = dbInMemoria()
+    await saveTipologiaTurno(db, 'Mattina', null)
+    await saveTipologiaTurno(db, 'Sera', null)
+    const [m, s] = await getTipologieTurno(db)
+    // Doppione come dopo un import: lo scambio deve comunque invertirle.
+    await db.exec('UPDATE tipologie_turno SET ordine = 0')
+    await spostaTipologia(db, 0, 1)
+    const dopo = (await getTipologieTurno(db)).map((t) => t.id)
+    expect(dopo).toEqual(dopo[0] === m.id ? [m.id, s.id] : [s.id, m.id])
+    await spostaTipologia(db, 0, 1)
+    expect((await getTipologieTurno(db)).map((t) => t.id)).toEqual([...dopo].reverse())
+
+    await saveTurno(db, { ...turnoVuoto('t1', '2026-11-02'), tipologie: [m.id, s.id] })
+    await saveTurno(db, { ...turnoVuoto('t2', '2026-11-03'), tipologie: [m.id] })
+    await saveTurno(db, turnoVuoto('t3', '2026-11-04'))
+    await db.exec("UPDATE turni SET tipologie = '[rotto' WHERE id = 't3'")
+    expect(await contaOccorrenzeTipologie(db)).toEqual(new Map([[m.id, 2], [s.id, 1]]))
   })
 })

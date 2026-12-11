@@ -172,6 +172,9 @@ CREATE TABLE IF NOT EXISTS tessere (
  */
 export const VERSIONE_DB = 20
 
+/** Versione dello schema completo SCHEMA_V20: da qui partono le migrazioni. */
+export const VERSIONE_SCHEMA_BASE = 20
+
 /**
  * Migrazioni dalla v21 in poi: la chiave è la versione di arrivo. Quelle fino
  * alla v20 restano solo nella versione Flutter: un database più vecchio della

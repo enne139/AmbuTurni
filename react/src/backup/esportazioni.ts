@@ -128,9 +128,16 @@ function valori(c: CampoServizio, valore: unknown): (string | null)[] {
   return [etichetta(c, valore)]
 }
 
-/** Tra virgolette se contiene separatore, virgolette o a capo; virgolette raddoppiate. */
+/**
+ * Tra virgolette se contiene separatore, virgolette o a capo; virgolette
+ * raddoppiate. Un testo che comincia con = + - @ (o tab, a capo) Excel lo
+ * eseguirebbe come formula all'apertura, per esempio =HYPERLINK(...) che
+ * manda fuori il contenuto delle celle: si mette un apice davanti, la difesa
+ * consigliata da OWASP. I numeri negativi restano numeri.
+ */
 const cella = (v: string | null) => {
-  const s = v ?? ''
+  let s = v ?? ''
+  if (/^[=+\-@\t\r]/.test(s) && !/^[+-]?\d+([.,]\d+)?$/.test(s)) s = `'${s}`
   return /[;"\r\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s
 }
 const riga = (celle: (string | null)[]) => `${celle.map(cella).join(';')}\r\n`

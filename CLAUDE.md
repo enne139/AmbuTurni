@@ -641,6 +641,14 @@ npm run build      # dist/, servita dall'immagine Docker alla radice
     il driver docker di buildx non la esporta, e cambiare builder in un
     workflow di release che non si può provare in locale non valeva il
     rischio.
+  - **Dati:** salvataggi con `INSERT … ON CONFLICT(id) DO UPDATE`, mai
+    `REPLACE`, che cancella e reinserisce la riga e con le chiavi esterne
+    `ON DELETE CASCADE` porterebbe via le righe figlie. Ordine dei nuovi
+    elementi `MAX(ordine) + 1` e spostamenti che rinumerano tutta la lista
+    (prima due elementi potevano avere lo stesso ordine). `aggiornaValori`
+    scrive solo se `campi` è ancora quello letto, così due modifiche
+    vicine non si cancellano. Se una lettura delle anagrafiche fallisce
+    restano le liste di prima, con l'errore in vista.
 
 ---
 

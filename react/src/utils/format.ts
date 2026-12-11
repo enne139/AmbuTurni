@@ -50,7 +50,9 @@ export function parseOre(testo: string | null | undefined): number | null {
  */
 export function oreDaOrario(orario: string | null | undefined): number | null {
   if (!orario) return null
-  const m = /(\d{1,2})(?:[:.](\d{2}))?\s*[-–]\s*(\d{1,2})(?:[:.](\d{2}))?/.exec(orario)
+  // Niente cifre, ":" o "." subito prima o dopo: senza questi limiti
+  // "18:3 - 23:30" leggeva solo "3 - 23:30" e dava 20,5 ore.
+  const m = /(?<![\d:.])(\d{1,2})(?:[:.](\d{2}))?\s*[-–]\s*(\d{1,2})(?:[:.](\d{2}))?(?![\d:.])/.exec(orario)
   if (!m) return null
   const [oraInizio, minInizio, oraFine, minFine] = [m[1], m[2], m[3], m[4]].map((v) => Number(v ?? 0))
   if (oraInizio > 24 || oraFine > 24 || minInizio > 59 || minFine > 59) return null
@@ -59,16 +61,27 @@ export function oreDaOrario(orario: string | null | undefined): number | null {
   return minuti / 60
 }
 
+/** Numero a due cifre: 7 -> "07". */
+export const due = (n: number) => String(n).padStart(2, '0')
+
+/** Testo senza spazi ai lati, o null se resta vuoto: nel database "niente" è null, non "". */
+export const pulito = (s: string | null | undefined) => (s?.trim() ? s.trim() : null)
+
 /** Data locale in "AAAA-MM-GG", lo stesso formato della colonna `data`. */
 export function dataIso(d: Date): string {
-  const due = (n: number) => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${due(d.getMonth() + 1)}-${due(d.getDate())}`
 }
 
 export const oggiIso = () => dataIso(new Date())
 
-/** "AAAA-MM-GG" in una Date locale a mezzanotte; null se non è una data. */
+/**
+ * "AAAA-MM-GG" in una Date locale a mezzanotte; null se non è una data
+ * vera. "2026-02-31" è null: Date la sposterebbe in silenzio al 3 marzo.
+ */
 export function daIso(iso: string | null | undefined): Date | null {
-  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso ?? '')
-  return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso ?? '')
+  if (!m) return null
+  const [anno, mese, giorno] = [Number(m[1]), Number(m[2]), Number(m[3])]
+  const d = new Date(anno, mese - 1, giorno)
+  return d.getFullYear() === anno && d.getMonth() === mese - 1 && d.getDate() === giorno ? d : null
 }

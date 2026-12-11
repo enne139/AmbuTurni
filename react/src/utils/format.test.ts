@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatData, formatOre, oreDaOrario } from './format'
+import { daIso, formatData, formatOre, oreDaOrario } from './format'
 
 describe('formatData', () => {
   it('scrive GG/MM/AAAA e lascia com’è ciò che non è una data', () => {
@@ -38,5 +38,20 @@ describe('oreDaOrario', () => {
     expect(oreDaOrario('mattina')).toBeNull()
     expect(oreDaOrario('25:00 - 26:00')).toBeNull()
     expect(oreDaOrario('8:75 - 9:00')).toBeNull()
+    // Minuti a una cifra: prima leggeva "3 - 23:30" e dava 20,5 ore.
+    expect(oreDaOrario('18:3 - 23:30')).toBeNull()
+    expect(oreDaOrario('18:30 - 23:300')).toBeNull()
+    expect(oreDaOrario('Turno 8 - 14')).toBe(6)
+  })
+})
+
+describe('daIso', () => {
+  it('solo date vere', () => {
+    expect(daIso('2026-02-28')).toEqual(new Date(2026, 1, 28))
+    expect(daIso('2028-02-29')).toEqual(new Date(2028, 1, 29))
+    expect(daIso('2026-02-31')).toBeNull()
+    expect(daIso('2026-13-01')).toBeNull()
+    expect(daIso('2026-02-28T10:00')).toBeNull()
+    expect(daIso(null)).toBeNull()
   })
 })

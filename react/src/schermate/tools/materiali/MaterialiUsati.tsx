@@ -21,7 +21,7 @@ import { ScorriPerEliminare } from '../../../componenti/ScorriPerEliminare'
 import { db } from '../../../db/client'
 import { useCaricamento, useDati } from '../../../dati/DatiContext'
 import {
-  aggiornaQuantitaMaterialeUsato,
+  variaQuantitaMaterialeUsato,
   deleteMaterialeUsato,
   getMaterialiUsati,
   segnaMaterialiRipristinati,
@@ -329,7 +329,7 @@ export default function MaterialiUsati() {
                 dettagli={dettagli(v.m.posizione, v.m.mezzo, v.m.note)}
                 puoDiminuire={v.m.quantita > 1}
                 onVaria={async (d) => {
-                  await aggiornaQuantitaMaterialeUsato(db, v.m.id, v.m.quantita + d)
+                  await variaQuantitaMaterialeUsato(db, v.m.id, d)
                   datiCambiati()
                 }}
                 onModifica={() => void navigate(`/tools/materiali-usati/${v.m.id}`)}
