@@ -31,13 +31,23 @@ export default function MostraTessera() {
   const [orizzontale, setOrizzontale] = useState(() => leggiBool(PREF.tessereOrizzontale) ?? false)
   const schermoIntero = useSchermoIntero()
 
+  // Schermo sempre acceso mentre si mostra la tessera. Uscendo prima che
+  // il browser conceda il blocco, il blocco arrivato dopo si rilascia
+  // subito: prima restava acceso fino alla chiusura dell'app.
   useEffect(() => {
     let blocco: WakeLockSentinel | null = null
+    let smontato = false
     navigator.wakeLock?.request('screen').then(
-      (b) => (blocco = b),
+      (b) => {
+        if (smontato) void b.release()
+        else blocco = b
+      },
       () => {},
     )
-    return () => void blocco?.release()
+    return () => {
+      smontato = true
+      void blocco?.release()
+    }
   }, [])
 
   // Spazio libero per il codice, misurato: il codice si disegna su misura.

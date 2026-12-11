@@ -6,14 +6,16 @@
     "types": ["node"],
     "skipLibCheck": true,
 
-    /* Bundler mode */
+    /* Moduli di Node: vite.config.ts gira in Node, non passa dal bundler */
     "module": "nodenext",
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
     "moduleDetection": "force",
     "noEmit": true,
 
-    /* Linting */
+    /* Linting. "strict" è già il default di TypeScript 7: scritto per gli
+       editor e gli strumenti che usano ancora TypeScript 5 */
+    "strict": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "erasableSyntaxOnly": true,

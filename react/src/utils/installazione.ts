@@ -57,11 +57,17 @@ function statoAttuale(): StatoInstallazione {
   return ios() ? 'ios' : 'nessuna'
 }
 
+// Fuori dal componente: una funzione nuova a ogni render fa ripetere a
+// React l'iscrizione ogni volta.
+function iscrivi(f: () => void) {
+  ascoltatori.add(f)
+  return () => {
+    ascoltatori.delete(f)
+  }
+}
+
 export function useInstallazione(): StatoInstallazione {
-  return useSyncExternalStore((f) => {
-    ascoltatori.add(f)
-    return () => ascoltatori.delete(f)
-  }, statoAttuale)
+  return useSyncExternalStore(iscrivi, statoAttuale)
 }
 
 /** Apre la finestra di installazione del browser. Va chiamata dentro il clic. */

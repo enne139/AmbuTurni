@@ -34,22 +34,33 @@ export function Codice({ tipo, valore, lunghezza, altezza }: { tipo: string; val
   useEffect(() => {
     setErrore(false)
     if (tipo === TIPO_TESSERA.qr) {
+      // Valore o misura cambiati prima che il disegno finisca: quello
+      // vecchio, arrivato dopo, non sostituisce il nuovo.
+      let valido = true
       try {
         const lato = QRCode.create(valore).modules.size + 2 * MARGINE_QR
         const { css, pixelPerModulo } = misuraNitida(lato, Math.min(lunghezza, altezza), pixelRatio)
         QRCode.toDataURL(valore, { margin: MARGINE_QR, scale: Math.max(1, pixelPerModulo) }).then(
-          (src) => setQr({ src, lato: css }),
-          () => setErrore(true),
+          (src) => valido && setQr({ src, lato: css }),
+          () => valido && setErrore(true),
         )
       } catch {
         setErrore(true)
       }
+      return () => {
+        valido = false
+      }
+    }
+    // Tipo sconosciuto (da un backup di una versione più nuova): prima si
+    // disegnava un Code 128, che sembrava valido ma il lettore non leggeva.
+    if (!Object.hasOwn(FORMATO, tipo)) {
+      setErrore(true)
       return
     }
     if (!svg.current) return
     try {
       // Un'unità per modulo: la larghezza del disegno è il numero di moduli.
-      JsBarcode(svg.current, valore, { format: FORMATO[tipo] ?? 'CODE128', displayValue: false, margin: MARGINE_BARRE, height: 100, width: 1 })
+      JsBarcode(svg.current, valore, { format: FORMATO[tipo], displayValue: false, margin: MARGINE_BARRE, height: 100, width: 1 })
       setModuli(svg.current.viewBox.baseVal.width)
     } catch {
       setErrore(true)

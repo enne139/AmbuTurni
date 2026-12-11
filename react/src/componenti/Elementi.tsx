@@ -1,14 +1,13 @@
-import Edit from '@mui/icons-material/Edit'
-import { Box, Card, CardActionArea, CardContent, Divider, IconButton, Typography } from '@mui/material'
+import { Box, Card, CardActionArea, CardContent, Divider, Typography } from '@mui/material'
 import { alpha } from '@mui/material/styles'
 import type { ReactNode } from 'react'
-import Markdown from 'react-markdown'
 import type { Assistenza, Turno } from '../dati/modelli'
-import { coloreCodice, coloreDaHex, COLORI } from '../tema'
+import { coloreCodice, coloreDaHex, coloreLeggibile, COLORI } from '../tema'
 import { formatData, formatOre } from '../utils/format'
 
-// Pezzi piccoli condivisi da più schermate: chip dei codici, note in
-// markdown, card di turni e assistenze, righe etichetta/valore.
+// Pezzi piccoli condivisi da più schermate: chip dei codici, card di turni
+// e assistenze, righe etichetta/valore. Le note in markdown stanno in
+// Note.tsx: react-markdown pesa, e così resta fuori dalla lista attività.
 
 /** Chip colorato di un codice chiamata o uscita (widgets/codice_chip.dart). */
 export function CodiceChip({ codice, prefisso = '' }: { codice: string | null; prefisso?: string }) {
@@ -17,57 +16,19 @@ export function CodiceChip({ codice, prefisso = '' }: { codice: string | null; p
   return (
     <Box
       component="span"
-      sx={{
+      sx={(t) => ({
         px: 1,
         py: 0.375,
         borderRadius: '6px',
         fontSize: 11,
         fontWeight: 600,
         letterSpacing: 0.5,
-        color: colore,
+        color: coloreLeggibile(colore, t),
         bgcolor: alpha(colore, 0.2),
         border: `1px solid ${alpha(colore, 0.6)}`,
-      }}
-    >
-      {prefisso ? `${prefisso}: ${codice}` : codice}
-    </Box>
-  )
-}
-
-/**
- * Testo in markdown. react-markdown non interpreta l'HTML grezzo: una nota
- * con dei tag resta testo, niente script da un backup preparato male.
- */
-export function NotaMarkdown({ testo, piccola }: { testo: string; piccola?: boolean }) {
-  return (
-    <Box
-      sx={(t) => ({
-        fontSize: piccola ? 12 : 13,
-        color: piccola ? 'text.secondary' : 'text.primary',
-        wordBreak: 'break-word',
-        '& p': { my: 0.5 },
-        '& h1': { fontSize: 20 },
-        '& h2': { fontSize: 18 },
-        '& h3': { fontSize: 16 },
-        '& h1, & h2, & h3, & h4, & h5, & h6': { my: 1 },
-        '& ul, & ol': { my: 0.5, pl: 3 },
-        '& blockquote': { m: 0, pl: 1.5, borderLeft: `3px solid ${t.palette.divider}`, color: 'text.secondary' },
-        '& code': { fontFamily: 'monospace', bgcolor: alpha(t.palette.text.primary, 0.12), px: 0.5, borderRadius: 0.5 },
-        '& a': { color: '#40C4FF' },
       })}
     >
-      <Markdown
-        components={{
-          // I link si aprono fuori dall'app, senza dare accesso alla pagina.
-          a: ({ href, children }) => (
-            <a href={href} target="_blank" rel="noopener noreferrer">
-              {children}
-            </a>
-          ),
-        }}
-      >
-        {testo}
-      </Markdown>
+      {prefisso ? `${prefisso}: ${codice}` : codice}
     </Box>
   )
 }
@@ -77,7 +38,7 @@ function Numero({ numero, colore }: { numero: number | null; colore: string | nu
   const accento = coloreDaHex(colore) ?? COLORI.primario
   return (
     <Box
-      sx={{
+      sx={(t) => ({
         width: 44,
         height: 44,
         flexShrink: 0,
@@ -86,10 +47,10 @@ function Numero({ numero, colore }: { numero: number | null; colore: string | nu
         placeItems: 'center',
         bgcolor: alpha(accento, 0.15),
         border: `1px solid ${alpha(accento, 0.4)}`,
-        color: accento,
+        color: coloreLeggibile(accento, t),
         fontWeight: 700,
         fontSize: 13,
-      }}
+      })}
     >
       #{numero ?? '—'}
     </Box>
@@ -197,27 +158,5 @@ export function CardSezione({ titolo, azione, children }: { titolo: string; azio
         {children}
       </CardContent>
     </Card>
-  )
-}
-
-/** Note di turno o assistenza, con la matita per la modifica rapida. */
-export function CardNote({ note, onModifica }: { note: string | null; onModifica: () => void }) {
-  return (
-    <CardSezione
-      titolo="Note"
-      azione={
-        <IconButton size="small" onClick={onModifica} aria-label="Modifica note">
-          <Edit fontSize="small" />
-        </IconButton>
-      }
-    >
-      {note ? (
-        <NotaMarkdown testo={note} />
-      ) : (
-        <Typography color="text.disabled" sx={{ fontSize: 13, fontStyle: 'italic' }}>
-          Nessuna nota
-        </Typography>
-      )}
-    </CardSezione>
   )
 }

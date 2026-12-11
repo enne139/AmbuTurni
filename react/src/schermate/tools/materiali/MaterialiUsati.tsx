@@ -21,11 +21,11 @@ import { ScorriPerEliminare } from '../../../componenti/ScorriPerEliminare'
 import { db } from '../../../db/client'
 import { useCaricamento, useDati } from '../../../dati/DatiContext'
 import {
-  variaQuantitaMaterialeUsato,
   deleteMaterialeUsato,
   getMaterialiUsati,
   segnaMaterialiRipristinati,
   upsertMateriali,
+  variaQuantitaMaterialeUsato,
 } from '../../../dati/helpers'
 import { etichettaQuantita, type MaterialeUsato } from '../../../dati/modelli'
 import { useStatoApp } from '../../../stato/StatoApp'
@@ -90,6 +90,9 @@ export default function MaterialiUsati() {
   const [erroreCondivisi, setErroreCondivisi] = useState<string | null>(null)
   // Con tocchi rapidi su +/- le risposte arrivano in ordine sparso: conta solo l'ultima.
   const sequenza = useRef(new Map<string, number>())
+  // Numero dell'ultima lettura dei condivisi: una superata (Aggiorna due
+  // volte, o un + toccato mentre si legge) non sovrascrive la lista.
+  const letture = useRef(0)
 
   const setMezzo = useCallback((m: string | null) => {
     setMezzoStato(m)
@@ -98,15 +101,18 @@ export default function MaterialiUsati() {
 
   const caricaCondivisi = useCallback(
     async (t: string) => {
+      const lettura = ++letture.current
       setCaricandoCondivisi(true)
       setErroreCondivisi(null)
       try {
-        setCondivisi(await new Backend().getMaterialiCondivisi(t))
+        const lista = await new Backend().getMaterialiCondivisi(t)
+        if (lettura === letture.current) setCondivisi(lista)
       } catch (e) {
+        if (lettura !== letture.current) return
         if (e instanceof NonAutorizzato) logout()
         else setErroreCondivisi(messaggioErroreBackend(e))
       } finally {
-        setCaricandoCondivisi(false)
+        if (lettura === letture.current) setCaricandoCondivisi(false)
       }
     },
     [logout],
@@ -166,6 +172,9 @@ export default function MaterialiUsati() {
   /** Il delta va al server, che somma anche i tocchi degli altri; la risposta sostituisce il valore ottimistico. */
   async function variaCondiviso(m: MaterialeCondiviso, delta: number, t: string) {
     if (m.quantita + delta < 1) return
+    // Una lettura della lista partita prima ha la quantità vecchia: si scarta.
+    letture.current++
+    setCaricandoCondivisi(false)
     setCondivisi((l) => l.map((x) => (x.id === m.id ? { ...x, quantita: x.quantita + delta } : x)))
     const n = (sequenza.current.get(m.id) ?? 0) + 1
     sequenza.current.set(m.id, n)
@@ -199,8 +208,14 @@ export default function MaterialiUsati() {
       conferma: 'Sì, ripristina tutto',
     })
     if (!ok) return
-    await segnaMaterialiRipristinati(db, idLocali)
-    datiCambiati()
+    try {
+      await segnaMaterialiRipristinati(db, idLocali)
+    } catch (e) {
+      avvisa(`Errore: ${e instanceof Error ? e.message : String(e)}`)
+      return
+    } finally {
+      datiCambiati()
+    }
     if (idCondivisi.length && token) {
       try {
         await new Backend().ripristinaMaterialiCondivisi(token, idCondivisi)
@@ -239,6 +254,7 @@ export default function MaterialiUsati() {
         displayEmpty
         onChange={(e) => setMezzo(e.target.value || null)}
         sx={{ fontSize: 15 }}
+        inputProps={{ 'aria-label': 'Mezzo' }}
       >
         <MenuItem value="">Tutti i mezzi</MenuItem>
         {vociMezzi.map((m) => (
@@ -249,8 +265,14 @@ export default function MaterialiUsati() {
       </Select>
       <Box sx={{ flexGrow: 1 }} />
       <GroupsOutlined sx={{ fontSize: 20, color: condividiAttivo ? 'primary.main' : 'text.secondary' }} />
-      <Typography sx={{ color: condividiAttivo ? 'text.primary' : 'text.secondary' }}>Condividi</Typography>
-      <Switch checked={condividiAttivo} onChange={(e) => setCondividi(e.target.checked)} />
+      <Typography id="etichetta-condividi" sx={{ color: condividiAttivo ? 'text.primary' : 'text.secondary' }}>
+        Condividi
+      </Typography>
+      <Switch
+        checked={condividiAttivo}
+        onChange={(e) => setCondividi(e.target.checked)}
+        slotProps={{ input: { 'aria-labelledby': 'etichetta-condividi' } }}
+      />
     </Box>
   )
 
@@ -408,7 +430,7 @@ function CardMateriale(p: {
       onElimina={() => void p.onElimina()}
     >
       <Card sx={{ display: 'flex', alignItems: 'center', px: 0.5, py: 1 }}>
-        <IconButton size="small" disabled={!p.puoDiminuire} onClick={() => void p.onVaria(-1)} sx={{ color: 'text.disabled' }}>
+        <IconButton size="small" aria-label="Meno uno" disabled={!p.puoDiminuire} onClick={() => void p.onVaria(-1)} sx={{ color: 'text.disabled' }}>
           <RemoveCircleOutline sx={{ fontSize: 20 }} />
         </IconButton>
         {/* Quantità in evidenza, stesso stile del "#numero" delle card dei turni. */}
@@ -429,7 +451,7 @@ function CardMateriale(p: {
         >
           {p.quantita}
         </Box>
-        <IconButton size="small" onClick={() => void p.onVaria(1)} sx={{ color: 'text.disabled' }}>
+        <IconButton size="small" aria-label="Più uno" onClick={() => void p.onVaria(1)} sx={{ color: 'text.disabled' }}>
           <AddCircleOutline sx={{ fontSize: 20 }} />
         </IconButton>
         <Box sx={{ flexGrow: 1, minWidth: 0, ml: 1 }}>

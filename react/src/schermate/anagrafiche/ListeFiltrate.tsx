@@ -26,12 +26,17 @@ export function TurniPersona() {
   const navigate = useNavigate()
   const persona = anag.persona(id)
   const caricamento = useCaricamento(
-    async () => ({ turni: await getTurniPerPersona(db, id), assistenze: await getAssistenzePerPersona(db, id) }),
+    // Le due letture insieme, non una dopo l'altra.
+    async () => {
+      const [turni, assistenze] = await Promise.all([getTurniPerPersona(db, id), getAssistenzePerPersona(db, id)])
+      return { turni, assistenze }
+    },
     [id],
   )
-  const nomeTipologia = (t: string) => anag.tipologia(t)?.nome ?? t
+  const { nomeTipologia } = anag
   return (
-    <Pagina titolo={persona ? nomeCompleto(persona) : 'Persona'} indietro="/anagrafiche">
+    // Titolo vuoto finché le anagrafiche non arrivano: prima lampeggiava "Persona".
+    <Pagina titolo={persona ? nomeCompleto(persona) : anag.caricato ? 'Persona' : ''} indietro="/anagrafiche">
       {caricamento.stato === 'caricamento' && <Caricamento />}
       {caricamento.stato === 'errore' && <Errore errore={caricamento.errore} />}
       {caricamento.stato === 'pronto' &&
@@ -67,9 +72,9 @@ export function TurniOspedale() {
   const navigate = useNavigate()
   const ospedale = anag.ospedale(id)
   const caricamento = useCaricamento(() => getTurniPerOspedale(db, id), [id])
-  const nomeTipologia = (t: string) => anag.tipologia(t)?.nome ?? t
+  const { nomeTipologia } = anag
   return (
-    <Pagina titolo={ospedale ? etichettaOspedale(ospedale) : 'Ospedale'} indietro="/anagrafiche">
+    <Pagina titolo={ospedale ? etichettaOspedale(ospedale) : anag.caricato ? 'Ospedale' : ''} indietro="/anagrafiche">
       {caricamento.stato === 'caricamento' && <Caricamento />}
       {caricamento.stato === 'errore' && <Errore errore={caricamento.errore} />}
       {caricamento.stato === 'pronto' &&

@@ -1,9 +1,12 @@
-import { alpha, createTheme, type Theme } from '@mui/material/styles'
+import { createTheme, darken, getContrastRatio, lighten, type Theme } from '@mui/material/styles'
 import { leggiBool, PREF } from './utils/prefs'
 
 // Colori della versione Flutter (lib/utils/theme.dart): stessa identità, così
 // chi passa da una versione all'altra ritrova l'app che conosce. Il rosso
-// primario resta uguale in tutti e due i temi.
+// primario del tema (testi, pulsanti) è un po' più scuro nel tema chiaro e
+// un po' più chiaro in quello scuro: #e94560 come testo arrivava a 3,8:1 su
+// bianco e 4,1:1 sul blu delle card, sotto il 4,5:1 che serve per leggere.
+// COLORI.primario resta il rosso originale, per sfondi e decorazioni.
 export const COLORI = {
   primario: '#e94560',
   sfondoScuro: '#1a1a2e',
@@ -12,6 +15,24 @@ export const COLORI = {
   sfondoChiaro: '#F2F2F7',
   testoChiaro: '#1A1A2E',
   bordoChiaro: '#E0E0E8',
+}
+
+/** Rosso del tema chiaro: 5,3:1 su bianco. */
+const PRIMARIO_CHIARO = '#C8304B'
+/** Rosso del tema scuro: 4,8:1 sul blu delle card. */
+const PRIMARIO_SCURO = '#EF5A73'
+
+/**
+ * Un colore qualunque (codice, associazione) usato come testo: scurito nel
+ * tema chiaro, o schiarito in quello scuro, quanto basta per arrivare a 4,5:1
+ * sullo sfondo delle card. Il giallo dei codici su bianco era a 1,2:1.
+ */
+export function coloreLeggibile(colore: string, t: Theme): string {
+  const sfondo = t.palette.background.paper
+  const scuro = t.palette.mode === 'dark'
+  let c = colore
+  for (let i = 1; i <= 10 && getContrastRatio(c, sfondo) < 4.5; i++) c = scuro ? lighten(colore, i / 10) : darken(colore, i / 10)
+  return c
 }
 
 /** Palette per associazioni e tipologie (kColorPalette in Flutter). */
@@ -26,14 +47,14 @@ export function creaTema(scuro: boolean): Theme {
     palette: scuro
       ? {
           mode: 'dark',
-          primary: { main: COLORI.primario },
+          primary: { main: PRIMARIO_SCURO },
           background: { default: COLORI.sfondoScuro, paper: COLORI.superficieScura },
           divider: COLORI.bordoScuro,
           error: { main: '#CF6679' },
         }
       : {
           mode: 'light',
-          primary: { main: COLORI.primario },
+          primary: { main: PRIMARIO_CHIARO },
           background: { default: COLORI.sfondoChiaro, paper: '#ffffff' },
           text: { primary: COLORI.testoChiaro },
           divider: COLORI.bordoChiaro,
@@ -55,6 +76,10 @@ export function creaTema(scuro: boolean): Theme {
         styleOverrides: { root: ({ theme }) => ({ backgroundColor: theme.palette.background.paper }) },
       },
       MuiTextField: { defaultProps: { fullWidth: true } },
+      // Le card toccabili contengono testi e riquadri (p, div), che dentro un
+      // <button> non sono HTML valido: un div con role="button", che MUI
+      // rende comunque raggiungibile e attivabile da tastiera.
+      MuiCardActionArea: { defaultProps: { component: 'div' } },
       MuiOutlinedInput: {
         // Campi pieni col colore delle card e bordo sottile, come
         // l'inputDecorationTheme della versione Flutter.
@@ -78,12 +103,6 @@ export function creaTema(scuro: boolean): Theme {
     },
   })
 }
-
-/**
- * Colore del testo principale con trasparenza: sostituisce le sfumature
- * white70/54/38/24/12 della versione Flutter (coloreTesto) in tutti e due i temi.
- */
-export const coloreTesto = (t: Theme, a = 1) => alpha(t.palette.text.primary, a)
 
 const COLORI_CODICE: Record<string, string> = {
   verde: '#4CAF50',

@@ -338,7 +338,7 @@ react/
 └── src/
     ├── main.tsx, App.tsx     avvio: apre il database, tema, router, barra delle schede
     ├── tema.ts               temi MUI chiaro/scuro, coloreDaHex (ARGB Flutter -> CSS),
-    │                          preferenza del tema
+    │                          coloreLeggibile (testo colorato a 4,5:1), preferenza del tema
     ├── db/
     │   ├── schema.ts         schema SQL v20 copiato da database.dart, VERSIONE_DB,
     │   │                      MIGRAZIONI (dalla v21), campi iniziali dei servizi
@@ -374,9 +374,12 @@ react/
     │                          Leaflet caricata a parte, tessere, formazione, comunicati),
     │                          impostazioni/ (backup, navigazione, aspetto, campi, tools,
     │                          backend, account)
-    ├── componenti/           Pagina (barra in alto, indietro, FAB), Dialoghi (conferma,
-    │                          testo, avvisi), Tutorial, CalendarioMensile, Selettori,
-    │                          Equipaggio, CampiServizio, Accesso, Sezione, ScorriPerEliminare
+    ├── componenti/           Pagina (barra in alto, indietro, FAB, avviso modifiche non
+    │                          salvate), Dialoghi (conferma, testo, avvisi), Tutorial,
+    │                          CalendarioMensile, Selettori, Equipaggio, CampiServizio,
+    │                          Accesso, Sezione (anche RigaInterruttore), ScorriPerEliminare,
+    │                          Note (note in Markdown, l'unico posto con react-markdown),
+    │                          ErroreSchermata (errore di una schermata, con Riprova)
     ├── utils/                format.ts (date/ore), prefs.ts (localStorage), file.ts,
     │                          backend.ts (API condivisa), geocoding.ts, comunicati.ts,
     │                          tessere.ts, installazione.ts (pulsante Installa, ios(),
@@ -654,6 +657,9 @@ npm run build      # dist/, servita dall'immagine Docker alla radice
     l'obbligo stava solo nell'interfaccia. Le risposte autenticate sono
     `no-store`. I token di prima del 2026-12-10 non valgono più: si rifà
     l'accesso una volta.
+  - **Indirizzo del server solo https** (`indirizzoSicuro`; http solo per
+    localhost): la password viaggerebbe in chiaro. Cambiare indirizzo fa
+    uscire dall'account, perché il token è di un altro server.
   - **Dati:** salvataggi con `INSERT … ON CONFLICT(id) DO UPDATE`, mai
     `REPLACE`, che cancella e reinserisce la riga e con le chiavi esterne
     `ON DELETE CASCADE` porterebbe via le righe figlie. Ordine dei nuovi
@@ -674,6 +680,37 @@ npm run build      # dist/, servita dall'immagine Docker alla radice
     `CompressionStream` è asincrono e `window.open` deve partire dentro il
     clic (iOS e Android bloccano il popup). Ricerca dei nomi senza accenti
     (`perRicerca`); "Apri foglio" apre solo `docs.google.com`.
+  - **Caricamento:** schermate con `React.lazy` (subito solo Attività e
+    Tools), librerie comuni in un chunk `vendor` (`codeSplitting` di
+    Rolldown): all'avvio arrivano solo `index` (circa 75 KB) e `vendor`,
+    le altre schermate quando si aprono.
+    `ErroreSchermata` ferma l'errore di una schermata senza bianco totale;
+    `vite:preloadError` ricarica una volta (al massimo ogni 60 s) quando un
+    aggiornamento ha tolto i pezzi vecchi. ZXing resta nel precache, per lo
+    scanner offline (scelta dell'utente ancora aperta).
+  - **Moduli:** avviso "Uscire senza salvare?" sulla freccia indietro e alla
+    chiusura della scheda (`beforeunload`). Il tasto indietro del telefono
+    non è coperto: `useBlocker` di react-router vuole un data router, e
+    l'app usa `BrowserRouter`. Un dialogo nuovo chiude quello aperto
+    risolvendolo; il dialogo di testo può validare (coordinate degli
+    ospedali). Le note non mostrano immagini (caricherebbero indirizzi
+    esterni).
+  - **Accessibilità:** rosso principale più scuro nel tema chiaro
+    (`#C8304B`, 5,3:1) e più chiaro nello scuro (`#EF5A73`, 4,8:1); i testi
+    nei colori delle tipologie passano da `coloreLeggibile` (4,5:1). Nome
+    (`aria-label`) a pulsanti e campi senza etichetta, `aria-pressed` sui
+    chip a scelta, `aria-expanded` sulle sezioni, righe con interruttore
+    che sono un `label`, `CardActionArea` come `div` (dentro ci sono
+    pulsanti, e un pulsante non ne contiene altri), tutorial come dialogo
+    (Esc chiude). Icone maskable rifatte col disegno all'80%, dentro la
+    zona sicura.
+  - **Pulizia:** file grandi divisi (Impostazioni, Piano turni, Anagrafiche,
+    Campi), funzioni doppie riunite (`due`, `pulito`, `coloreLibero`,
+    `nomeTipologia`, rotella `Caricamento`), export inutili tolti,
+    `"strict": true` scritto nei tsconfig (già il default di TypeScript 7,
+    ma non degli strumenti con TypeScript 5), SQLite Wasm 3.55.0-build1. Avvisi di oxlint accettati: `only-export-components`
+    (tocca solo il ricaricamento a caldo in sviluppo) e `set-state-in-effect`
+    (letture dal database negli effetti, il caso per cui servono).
 
 ---
 

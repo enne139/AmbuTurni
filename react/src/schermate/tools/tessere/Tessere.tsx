@@ -5,8 +5,8 @@ import ViewWeek from '@mui/icons-material/ViewWeek'
 import { Box, Card, CardActionArea, IconButton, Menu, MenuItem, Typography } from '@mui/material'
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
-import { useDialoghi } from '../../../componenti/Dialoghi'
-import { Caricamento, Pagina } from '../../../componenti/Pagina'
+import { messaggio, useDialoghi } from '../../../componenti/Dialoghi'
+import { Caricamento, Errore, Pagina } from '../../../componenti/Pagina'
 import { db } from '../../../db/client'
 import { useCaricamento, useDati } from '../../../dati/DatiContext'
 import { deleteTessera, getTessere } from '../../../dati/helpers'
@@ -23,7 +23,10 @@ export default function Tessere() {
     <Pagina titolo="Tessere" indietro="/tools" fab={{ icona: <Add />, etichetta: 'Nuova tessera', onClick: () => void navigate('/tools/tessere/nuova') }}>
       {caricamento.stato === 'caricamento' ? (
         <Caricamento />
-      ) : caricamento.stato === 'errore' || caricamento.dati.length === 0 ? (
+      ) : caricamento.stato === 'errore' ? (
+        // Non "nessuna tessera": l'utente le ricreerebbe, facendo doppioni.
+        <Errore errore={caricamento.errore} />
+      ) : caricamento.dati.length === 0 ? (
         <Typography color="text.secondary" sx={{ textAlign: 'center', p: 4 }}>
           Nessuna tessera. Aggiungine una col +: scansiona il codice o digitalo.
         </Typography>
@@ -40,7 +43,7 @@ export default function Tessere() {
 
 function RigaTessera({ tessera: t }: { tessera: Tessera }) {
   const navigate = useNavigate()
-  const { conferma } = useDialoghi()
+  const { conferma, avvisa } = useDialoghi()
   const { datiCambiati } = useDati()
   const [menu, setMenu] = useState<HTMLElement | null>(null)
   return (
@@ -54,7 +57,7 @@ function RigaTessera({ tessera: t }: { tessera: Tessera }) {
           </Typography>
         </Box>
       </CardActionArea>
-      <IconButton onClick={(e) => setMenu(e.currentTarget)}>
+      <IconButton onClick={(e) => setMenu(e.currentTarget)} aria-label="Altro">
         <MoreVert />
       </IconButton>
       <Menu anchorEl={menu} open={menu !== null} onClose={() => setMenu(null)}>
@@ -70,7 +73,11 @@ function RigaTessera({ tessera: t }: { tessera: Tessera }) {
           onClick={async () => {
             setMenu(null)
             if (await conferma({ titolo: 'Eliminare la tessera?', testo: `"${t.nome}" verrà eliminata da questo dispositivo.`, conferma: 'Elimina', pericolo: true })) {
-              await deleteTessera(db, t.id)
+              try {
+                await deleteTessera(db, t.id)
+              } catch (e) {
+                avvisa(`Errore durante l'eliminazione: ${messaggio(e)}`)
+              }
               datiCambiati()
             }
           }}

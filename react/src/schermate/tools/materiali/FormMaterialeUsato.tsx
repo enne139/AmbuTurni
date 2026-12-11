@@ -207,11 +207,11 @@ function Modulo({ titolo, iniziale }: { titolo: string; iniziale: Iniziale }) {
         <Box>
           {etichetta('Quantità')}
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-            <IconButton disabled={quantita <= 1} onClick={() => setQuantita(quantita - 1)}>
+            <IconButton disabled={quantita <= 1} onClick={() => setQuantita(quantita - 1)} aria-label="Meno uno">
               <RemoveCircleOutline />
             </IconButton>
             <Typography sx={{ width: 48, textAlign: 'center', fontSize: 20, fontWeight: 700 }}>{quantita}</Typography>
-            <IconButton onClick={() => setQuantita(quantita + 1)}>
+            <IconButton onClick={() => setQuantita(quantita + 1)} aria-label="Più uno">
               <AddCircleOutline />
             </IconButton>
             <TextField

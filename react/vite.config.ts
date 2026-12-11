@@ -31,7 +31,6 @@ export default defineConfig({
       // Scope /: lo stesso del vecchio service worker Flutter, che questo
       // sostituisce (public/flutter_service_worker.js toglie quello rimasto).
       scope: BASE,
-      includeAssets: ['favicon.png'],
       // .json e non .webmanifest: il mime.types di nginx non conosce
       // l'estensione .webmanifest e la servirebbe come application/octet-stream.
       manifestFilename: 'manifest.json',
@@ -82,6 +81,20 @@ export default defineConfig({
       },
     }),
   ],
+  build: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          // Le librerie che servono all'avvio (React, router, MUI) in un file
+          // a parte: cambiano solo quando si aggiornano, quindi a ogni
+          // release il telefono riscarica solo il codice dell'app. Le
+          // librerie delle singole schermate (markdown, codici a barre,
+          // mappa) restano nei loro pezzi, caricati quando servono.
+          groups: [{ name: 'vendor', test: /[\\/]node_modules[\\/](react|react-dom|scheduler|react-router|@mui|@emotion|@babel[\\/]runtime|@popperjs|clsx|prop-types|react-is|react-transition-group|stylis)[\\/]/ }],
+        },
+      },
+    },
+  },
   optimizeDeps: {
     // SQLite Wasm cerca il suo .wasm accanto al proprio modulo: il
     // pre-bundling di Vite in sviluppo lo sposterebbe e romperebbe il percorso.

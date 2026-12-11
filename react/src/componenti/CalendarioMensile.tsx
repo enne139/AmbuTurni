@@ -99,6 +99,11 @@ export function CalendarioMensile<T>(p: Props<T>) {
               key={i}
               disabled={!nelMese}
               onClick={() => p.onGiorno(d)}
+              // Per i lettori di schermo: la data intera e quanti elementi ha,
+              // non solo il numero (i pallini non hanno testo).
+              aria-label={`${formatData(iso)}${elementi.length ? `, ${elementi.length} ${elementi.length === 1 ? 'elemento' : 'elementi'}` : ''}`}
+              aria-pressed={selezionato}
+              aria-current={eOggi ? 'date' : undefined}
               sx={(t) => ({
                 height: 48,
                 m: '1px',
@@ -113,10 +118,11 @@ export function CalendarioMensile<T>(p: Props<T>) {
               })}
             >
               <Typography
+                component="span"
                 sx={(t) => ({
                   fontSize: 13,
                   fontWeight: selezionato || eOggi ? 700 : 400,
-                  color: !nelMese ? alpha(t.palette.text.primary, 0.24) : eOggi ? COLORI.primario : 'text.primary',
+                  color: !nelMese ? alpha(t.palette.text.primary, 0.24) : eOggi ? 'primary.main' : 'text.primary',
                 })}
               >
                 {d.getDate()}

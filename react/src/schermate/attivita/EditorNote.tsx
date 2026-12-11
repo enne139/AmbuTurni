@@ -36,8 +36,13 @@ function Editor({ tipo, attivita }: { tipo: Tipo; attivita: Turno | Assistenza }
   const { avvisa } = useDialoghi()
   const { datiCambiati } = useDati()
   const torna = useIndietro(`/${tipo === 'turno' ? 'turni' : 'assistenze'}/${attivita.id}`)
+  // Un secondo tocco su Salva mentre si salva tornava indietro due volte,
+  // uscendo anche dal dettaglio.
+  const [salvando, setSalvando] = useState(false)
 
   async function salva() {
+    if (salvando) return
+    setSalvando(true)
     const note = testo.trim() || null
     try {
       // Si rilegge la riga: nel frattempo può essere cambiato altro (servizi, numerazione).
@@ -48,6 +53,7 @@ function Editor({ tipo, attivita }: { tipo: Tipo; attivita: Turno | Assistenza }
       datiCambiati()
       torna()
     } catch (e) {
+      setSalvando(false)
       avvisa(`Errore durante il salvataggio: ${messaggio(e)}`)
     }
   }
@@ -56,9 +62,10 @@ function Editor({ tipo, attivita }: { tipo: Tipo; attivita: Turno | Assistenza }
     <Pagina
       titolo="Note"
       indietro="/attivita"
+      modificato={!salvando && (testo.trim() || null) !== (attivita.note?.trim() || null)}
       azioni={
         <Tooltip title="Salva">
-          <IconButton onClick={salva}>
+          <IconButton onClick={() => void salva()} disabled={salvando}>
             <Check />
           </IconButton>
         </Tooltip>

@@ -8,45 +8,53 @@ import Handyman from '@mui/icons-material/Handyman'
 import HandymanOutlined from '@mui/icons-material/HandymanOutlined'
 import Settings from '@mui/icons-material/Settings'
 import SettingsOutlined from '@mui/icons-material/SettingsOutlined'
-import { Alert, BottomNavigation, BottomNavigationAction, Box, CircularProgress, CssBaseline, Paper, useMediaQuery } from '@mui/material'
+import { Alert, BottomNavigation, BottomNavigationAction, CssBaseline, Paper, useMediaQuery } from '@mui/material'
 import { ThemeProvider } from '@mui/material/styles'
-import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router'
 import AvvisoAggiornamento from './componenti/AvvisoAggiornamento'
 import { DialoghiProvider, useDialoghi } from './componenti/Dialoghi'
-import { ConBarraSchede } from './componenti/Pagina'
+import { Caricamento, ConBarraSchede } from './componenti/Pagina'
 import { Tutorial, type PassoTutorial } from './componenti/Tutorial'
 import { AnagraficheProvider } from './dati/Anagrafiche'
 import { DatiProvider } from './dati/DatiContext'
 import { statoDb as apriDb } from './db/client'
 import type { StatoDb } from './db/worker'
+import { ErroreSchermata } from './componenti/ErroreSchermata'
 import Attivita from './schermate/attivita/ListaAttivita'
-import Dettaglio from './schermate/attivita/Dettaglio'
-import EditorNote from './schermate/attivita/EditorNote'
-import FormAttivita from './schermate/attivita/FormAttivita'
-import FormServizio from './schermate/attivita/FormServizio'
-import Anagrafiche from './schermate/anagrafiche/Anagrafiche'
-import { TurniOspedale, TurniPersona } from './schermate/anagrafiche/ListeFiltrate'
-import CambiaPassword from './schermate/impostazioni/CambiaPassword'
-import CampiServizio, { FormCampo } from './schermate/impostazioni/CampiServizio'
-import Impostazioni from './schermate/impostazioni/Impostazioni'
-import PianoTurni from './schermate/piano/PianoTurni'
-import RicercaVolontario from './schermate/piano/RicercaVolontario'
-import Statistiche from './schermate/Statistiche'
-import Comunicati from './schermate/tools/Comunicati'
-import Formazione from './schermate/tools/Formazione'
-import ListaOspedali from './schermate/tools/ListaOspedali'
-import AccessoMateriali from './schermate/tools/materiali/AccessoMateriali'
-import CatalogoMateriali from './schermate/tools/materiali/CatalogoMateriali'
-import FormMaterialeUsato from './schermate/tools/materiali/FormMaterialeUsato'
-import MaterialiUsati from './schermate/tools/materiali/MaterialiUsati'
-import FormTessera from './schermate/tools/tessere/FormTessera'
-import MostraTessera from './schermate/tools/tessere/MostraTessera'
-import Tessere from './schermate/tools/tessere/Tessere'
 import Tools from './schermate/tools/Tools'
 import { StatoAppProvider, useStatoApp, type PaginaPrincipale } from './stato/StatoApp'
 import { creaTema, leggiModalitaTema, type ModalitaTema } from './tema'
 import { PREF, scriviPref } from './utils/prefs'
+
+// Le schermate si caricano quando si aprono (React.lazy): all'avvio il
+// browser legge solo il codice della lista attività e dei tools, le due
+// pagine principali leggere. I file sono comunque tutti nel precache del
+// service worker, quindi aprire una schermata non chiede la rete.
+const Dettaglio = lazy(() => import('./schermate/attivita/Dettaglio'))
+const EditorNote = lazy(() => import('./schermate/attivita/EditorNote'))
+const FormAttivita = lazy(() => import('./schermate/attivita/FormAttivita'))
+const FormServizio = lazy(() => import('./schermate/attivita/FormServizio'))
+const Anagrafiche = lazy(() => import('./schermate/anagrafiche/Anagrafiche'))
+const TurniOspedale = lazy(() => import('./schermate/anagrafiche/ListeFiltrate').then((m) => ({ default: m.TurniOspedale })))
+const TurniPersona = lazy(() => import('./schermate/anagrafiche/ListeFiltrate').then((m) => ({ default: m.TurniPersona })))
+const CambiaPassword = lazy(() => import('./schermate/impostazioni/CambiaPassword'))
+const CampiServizio = lazy(() => import('./schermate/impostazioni/CampiServizio'))
+const FormCampo = lazy(() => import('./schermate/impostazioni/FormCampo').then((m) => ({ default: m.FormCampo })))
+const Impostazioni = lazy(() => import('./schermate/impostazioni/Impostazioni'))
+const PianoTurni = lazy(() => import('./schermate/piano/PianoTurni'))
+const RicercaVolontario = lazy(() => import('./schermate/piano/RicercaVolontario'))
+const Statistiche = lazy(() => import('./schermate/Statistiche'))
+const Comunicati = lazy(() => import('./schermate/tools/Comunicati'))
+const Formazione = lazy(() => import('./schermate/tools/Formazione'))
+const ListaOspedali = lazy(() => import('./schermate/tools/ListaOspedali'))
+const AccessoMateriali = lazy(() => import('./schermate/tools/materiali/AccessoMateriali'))
+const CatalogoMateriali = lazy(() => import('./schermate/tools/materiali/CatalogoMateriali'))
+const FormMaterialeUsato = lazy(() => import('./schermate/tools/materiali/FormMaterialeUsato'))
+const MaterialiUsati = lazy(() => import('./schermate/tools/materiali/MaterialiUsati'))
+const FormTessera = lazy(() => import('./schermate/tools/tessere/FormTessera'))
+const MostraTessera = lazy(() => import('./schermate/tools/tessere/MostraTessera'))
+const Tessere = lazy(() => import('./schermate/tools/tessere/Tessere'))
 
 type Avvio = { stato: 'apertura' } | { stato: 'pronto'; db: StatoDb } | { stato: 'errore'; errore: string }
 
@@ -119,13 +127,7 @@ function AvvisoImportFlutter({ stato }: { stato: StatoDb }) {
   return null
 }
 
-function Attesa() {
-  return (
-    <Box sx={{ display: 'grid', placeItems: 'center', minHeight: '50dvh' }}>
-      <CircularProgress />
-    </Box>
-  )
-}
+const Attesa = () => <Caricamento alCentro />
 
 const PERCORSO_PAGINA: Record<PaginaPrincipale, string> = {
   attivita: '/attivita',
@@ -140,64 +142,68 @@ function Percorsi(p: {
   ricaricaTema: () => void
 }) {
   const { navigazione, ricarica } = useStatoApp()
+  const { pathname } = useLocation()
   return (
     <Guscio>
-      <Suspense fallback={<Attesa />}>
-        <Routes>
-          <Route path="/" element={<Navigate to={PERCORSO_PAGINA[navigazione.paginaPrincipale]} replace />} />
-          <Route path="/attivita" element={<Attivita />} />
-          <Route path="/turni/nuovo" element={<FormAttivita tipo="turno" />} />
-          <Route path="/turni/:id" element={<Dettaglio tipo="turno" />} />
-          <Route path="/turni/:id/modifica" element={<FormAttivita tipo="turno" />} />
-          <Route path="/turni/:id/note" element={<EditorNote tipo="turno" />} />
-          <Route path="/turni/:id/servizi/nuovo" element={<FormServizio />} />
-          <Route path="/turni/:id/servizi/:servizioId" element={<FormServizio />} />
-          <Route path="/assistenze/nuova" element={<FormAttivita tipo="assistenza" />} />
-          <Route path="/assistenze/:id" element={<Dettaglio tipo="assistenza" />} />
-          <Route path="/assistenze/:id/modifica" element={<FormAttivita tipo="assistenza" />} />
-          <Route path="/assistenze/:id/note" element={<EditorNote tipo="assistenza" />} />
-          <Route path="/anagrafiche" element={<Anagrafiche />} />
-          <Route path="/anagrafiche/persone/:id" element={<TurniPersona />} />
-          <Route path="/anagrafiche/ospedali/:id" element={<TurniOspedale />} />
-          <Route path="/statistiche" element={<Statistiche />} />
-          <Route path="/tools" element={<Tools />} />
-          <Route path="/piano-turni" element={<PianoTurni />} />
-          <Route path="/piano-turni/cerca" element={<RicercaVolontario />} />
-          <Route path="/tools/formazione" element={<Formazione />} />
-          <Route path="/tools/comunicati" element={<Comunicati />} />
-          <Route path="/tools/ospedali" element={<ListaOspedali />} />
-          <Route path="/tools/materiali-usati" element={<MaterialiUsati />} />
-          <Route path="/tools/materiali-usati/nuovo" element={<FormMaterialeUsato />} />
-          <Route path="/tools/materiali-usati/catalogo" element={<CatalogoMateriali />} />
-          <Route path="/tools/materiali-usati/accesso" element={<AccessoMateriali />} />
-          <Route path="/tools/materiali-usati/condivisi/:id" element={<FormMaterialeUsato condiviso />} />
-          <Route path="/tools/materiali-usati/:id" element={<FormMaterialeUsato />} />
-          <Route path="/tools/tessere" element={<Tessere />} />
-          <Route path="/tools/tessere/nuova" element={<FormTessera />} />
-          <Route path="/tools/tessere/:id" element={<MostraTessera />} />
-          <Route path="/tools/tessere/:id/modifica" element={<FormTessera />} />
-          <Route path="/impostazioni/campi" element={<CampiServizio />} />
-          <Route path="/impostazioni/campi/nuovo" element={<FormCampo />} />
-          <Route path="/impostazioni/campi/:id" element={<FormCampo />} />
-          <Route path="/impostazioni/password" element={<CambiaPassword />} />
-          <Route
-            path="/impostazioni"
-            element={
-              <Impostazioni
-                statoDb={p.statoDb}
-                modalitaTema={p.modalitaTema}
-                cambiaModalitaTema={p.cambiaModalitaTema}
-                // Dopo un import le preferenze possono essere cambiate.
-                ricaricaPreferenze={() => {
-                  p.ricaricaTema()
-                  ricarica()
-                }}
-              />
-            }
-          />
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
-      </Suspense>
+      {/* key: cambiando pagina l'errore di quella prima sparisce. */}
+      <ErroreSchermata key={pathname}>
+        <Suspense fallback={<Attesa />}>
+          <Routes>
+            <Route path="/" element={<Navigate to={PERCORSO_PAGINA[navigazione.paginaPrincipale]} replace />} />
+            <Route path="/attivita" element={<Attivita />} />
+            <Route path="/turni/nuovo" element={<FormAttivita tipo="turno" />} />
+            <Route path="/turni/:id" element={<Dettaglio tipo="turno" />} />
+            <Route path="/turni/:id/modifica" element={<FormAttivita tipo="turno" />} />
+            <Route path="/turni/:id/note" element={<EditorNote tipo="turno" />} />
+            <Route path="/turni/:id/servizi/nuovo" element={<FormServizio />} />
+            <Route path="/turni/:id/servizi/:servizioId" element={<FormServizio />} />
+            <Route path="/assistenze/nuova" element={<FormAttivita tipo="assistenza" />} />
+            <Route path="/assistenze/:id" element={<Dettaglio tipo="assistenza" />} />
+            <Route path="/assistenze/:id/modifica" element={<FormAttivita tipo="assistenza" />} />
+            <Route path="/assistenze/:id/note" element={<EditorNote tipo="assistenza" />} />
+            <Route path="/anagrafiche" element={<Anagrafiche />} />
+            <Route path="/anagrafiche/persone/:id" element={<TurniPersona />} />
+            <Route path="/anagrafiche/ospedali/:id" element={<TurniOspedale />} />
+            <Route path="/statistiche" element={<Statistiche />} />
+            <Route path="/tools" element={<Tools />} />
+            <Route path="/piano-turni" element={<PianoTurni />} />
+            <Route path="/piano-turni/cerca" element={<RicercaVolontario />} />
+            <Route path="/tools/formazione" element={<Formazione />} />
+            <Route path="/tools/comunicati" element={<Comunicati />} />
+            <Route path="/tools/ospedali" element={<ListaOspedali />} />
+            <Route path="/tools/materiali-usati" element={<MaterialiUsati />} />
+            <Route path="/tools/materiali-usati/nuovo" element={<FormMaterialeUsato />} />
+            <Route path="/tools/materiali-usati/catalogo" element={<CatalogoMateriali />} />
+            <Route path="/tools/materiali-usati/accesso" element={<AccessoMateriali />} />
+            <Route path="/tools/materiali-usati/condivisi/:id" element={<FormMaterialeUsato condiviso />} />
+            <Route path="/tools/materiali-usati/:id" element={<FormMaterialeUsato />} />
+            <Route path="/tools/tessere" element={<Tessere />} />
+            <Route path="/tools/tessere/nuova" element={<FormTessera />} />
+            <Route path="/tools/tessere/:id" element={<MostraTessera />} />
+            <Route path="/tools/tessere/:id/modifica" element={<FormTessera />} />
+            <Route path="/impostazioni/campi" element={<CampiServizio />} />
+            <Route path="/impostazioni/campi/nuovo" element={<FormCampo />} />
+            <Route path="/impostazioni/campi/:id" element={<FormCampo />} />
+            <Route path="/impostazioni/password" element={<CambiaPassword />} />
+            <Route
+              path="/impostazioni"
+              element={
+                <Impostazioni
+                  statoDb={p.statoDb}
+                  modalitaTema={p.modalitaTema}
+                  cambiaModalitaTema={p.cambiaModalitaTema}
+                  // Dopo un import le preferenze possono essere cambiate.
+                  ricaricaPreferenze={() => {
+                    p.ricaricaTema()
+                    ricarica()
+                  }}
+                />
+              }
+            />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </Suspense>
+      </ErroreSchermata>
     </Guscio>
   )
 }

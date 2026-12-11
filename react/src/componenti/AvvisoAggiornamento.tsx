@@ -14,6 +14,9 @@ export default function AvvisoAggiornamento() {
     <Snackbar
       open={daAggiornare}
       message="È disponibile una nuova versione di AmbuTurni."
+      // Sopra la barra delle schede, come gli avvisi di Dialoghi: prima la
+      // copriva finché non si toccava Dopo.
+      sx={{ bottom: { xs: 'calc(72px + env(safe-area-inset-bottom))' } }}
       action={
         <>
           <Button color="primary" size="small" onClick={() => updateServiceWorker()}>

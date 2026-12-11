@@ -4,8 +4,8 @@ import DeleteOutline from '@mui/icons-material/DeleteOutlined'
 import EditOutlined from '@mui/icons-material/EditOutlined'
 import { Box, Card, CircularProgress, IconButton, Tooltip, Typography } from '@mui/material'
 import { useState } from 'react'
-import { useDialoghi } from '../../../componenti/Dialoghi'
-import { Caricamento, Pagina } from '../../../componenti/Pagina'
+import { messaggio, useDialoghi } from '../../../componenti/Dialoghi'
+import { Caricamento, Errore, Pagina } from '../../../componenti/Pagina'
 import { db } from '../../../db/client'
 import { useCaricamento, useDati } from '../../../dati/DatiContext'
 import { deleteMateriale, getMateriali, saveMateriale, upsertMateriali } from '../../../dati/helpers'
@@ -25,6 +25,16 @@ export default function CatalogoMateriali() {
   /** La tabella non ha UNIQUE sul nome: "Garze" e "garze" sarebbero due voci. */
   const doppione = (nome: string, eccetto?: string) => materiali.some((m) => m.id !== eccetto && m.nome.toLowerCase() === nome.toLowerCase())
 
+  /** Scrittura nel database con l'errore mostrato: prima il rifiuto spariva senza avviso. */
+  async function scrivi(f: () => Promise<unknown>) {
+    try {
+      await f()
+    } catch (e) {
+      avvisa(`Errore: ${messaggio(e)}`)
+    }
+    datiCambiati()
+  }
+
   async function nome(titolo: string, valore = ''): Promise<string | null> {
     const v = await chiediTesto({ titolo, campi: [{ etichetta: 'Nome', valore, obbligatorio: true }], conferma: 'Salva' })
     return v?.[0] || null
@@ -34,16 +44,14 @@ export default function CatalogoMateriali() {
     const n = await nome('Nuovo materiale')
     if (!n) return
     if (doppione(n)) return avvisa(`"${n}" è già nel catalogo`)
-    await saveMateriale(db, n)
-    datiCambiati()
+    await scrivi(() => saveMateriale(db, n))
   }
 
   async function rinomina(m: Materiale) {
     const n = await nome('Rinomina materiale', m.nome)
     if (!n) return
     if (doppione(n, m.id)) return avvisa(`"${n}" è già nel catalogo`)
-    await saveMateriale(db, n, m.id)
-    datiCambiati()
+    await scrivi(() => saveMateriale(db, n, m.id))
   }
 
   async function elimina(m: Materiale) {
@@ -54,8 +62,7 @@ export default function CatalogoMateriali() {
       pericolo: true,
     })
     if (!ok) return
-    await deleteMateriale(db, m.id)
-    datiCambiati()
+    await scrivi(() => deleteMateriale(db, m.id))
   }
 
   /** Catalogo condiviso dal backend, unito per nome: comodo su un dispositivo nuovo. */
@@ -91,6 +98,9 @@ export default function CatalogoMateriali() {
     >
       {caricamento.stato === 'caricamento' ? (
         <Caricamento />
+      ) : caricamento.stato === 'errore' ? (
+        // Non "catalogo vuoto": si riscaricherebbe o riscriverebbe tutto.
+        <Errore errore={caricamento.errore} />
       ) : materiali.length === 0 ? (
         <Typography color="text.secondary" sx={{ textAlign: 'center', pt: 8 }}>
           Nessun materiale nel catalogo

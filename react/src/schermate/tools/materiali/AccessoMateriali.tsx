@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { useLocation } from 'react-router'
 import { AccessoRichiesto } from '../../../componenti/Accesso'
 import { Pagina, useIndietro } from '../../../componenti/Pagina'
@@ -18,7 +18,12 @@ export default function AccessoMateriali() {
 
 function Chiudi({ attivaCondividi }: { attivaCondividi: boolean }) {
   const torna = useIndietro('/tools/materiali-usati')
+  // In sviluppo (StrictMode) l'effetto gira due volte: due navigate(-1)
+  // saltavano anche la lista.
+  const fatto = useRef(false)
   useEffect(() => {
+    if (fatto.current) return
+    fatto.current = true
     // Dall'interruttore: l'accesso serviva proprio per accenderlo.
     if (attivaCondividi) scriviPref(PREF.materialiCondivisi, true)
     torna()

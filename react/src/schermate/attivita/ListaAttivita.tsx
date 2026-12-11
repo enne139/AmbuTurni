@@ -19,7 +19,7 @@ import { useAnagrafiche } from '../../dati/Anagrafiche'
 import { useCaricamento } from '../../dati/DatiContext'
 import { getAssistenze, getTurni } from '../../dati/helpers'
 import type { Assistenza, Turno } from '../../dati/modelli'
-import { useRicordato } from '../../stato/ricordato'
+import { filtroEsistente, useRicordato } from '../../stato/ricordato'
 import { coloreDaHex, COLORI } from '../../tema'
 import { dataIso } from '../../utils/format'
 import { leggiBool, PREF, scriviPref } from '../../utils/prefs'
@@ -73,7 +73,8 @@ function ListaAttivita({ sezione, selettore, azioniExtra }: { sezione: Sezione; 
   const navigate = useNavigate()
   const anag = useAnagrafiche()
   const turni = sezione === 'turni'
-  const [filtro, setFiltro] = useRicordato<string | null>(`${sezione}.filtro`, null)
+  const [filtroRicordato, setFiltro] = useRicordato<string | null>(`${sezione}.filtro`, null)
+  const filtro = filtroEsistente(filtroRicordato, anag)
   const [cercando, setCercando] = useRicordato(`${sezione}.cercando`, false)
   const [testo, setTesto] = useRicordato(`${sezione}.testo`, '')
   const [ricerca, setRicerca] = useState(testo)
@@ -111,7 +112,7 @@ function ListaAttivita({ sezione, selettore, azioniExtra }: { sezione: Sezione; 
 
   const base = turni ? '/turni' : '/assistenze'
   const apri = (id: string) => void navigate(`${base}/${id}`)
-  const nomeTipologia = (id: string) => anag.tipologia(id)?.nome ?? id
+  const { nomeTipologia } = anag
   const card = (e: Turno | Assistenza) =>
     turni ? (
       <CardTurno turno={e as Turno} nomeTipologia={nomeTipologia} onClick={() => apri(e.id)} />

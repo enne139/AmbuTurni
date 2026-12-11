@@ -1,7 +1,8 @@
 import ArrowBack from '@mui/icons-material/ArrowBack'
 import { Alert, AppBar, Box, CircularProgress, Fab, IconButton, Toolbar, Typography } from '@mui/material'
-import { createContext, useContext, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, type ReactNode } from 'react'
 import { useLocation, useNavigate } from 'react-router'
+import { useDialoghi } from './Dialoghi'
 
 // Ogni schermata ha la sua barra in alto, come lo Scaffold di Flutter. La
 // barra delle schede in basso la mette il guscio, solo sulle schermate
@@ -9,7 +10,7 @@ import { useLocation, useNavigate } from 'react-router'
 export const ConBarraSchede = createContext(false)
 
 /** Altezza della barra delle schede, compreso il bordo sicuro dei telefoni. */
-export const ALTEZZA_SCHEDE = 'calc(64px + env(safe-area-inset-bottom))'
+const ALTEZZA_SCHEDE = 'calc(64px + env(safe-area-inset-bottom))'
 
 /**
  * Torna alla pagina precedente; se la pagina è stata aperta direttamente
@@ -35,10 +36,28 @@ interface Props {
   children: ReactNode
   /** Toglie il margine interno, per contenuti a tutta pagina (calendario, mappa). */
   piena?: boolean
+  /**
+   * Modulo con modifiche non salvate: la freccia indietro chiede conferma, e
+   * il browser avvisa prima di chiudere o ricaricare la pagina. Il gesto
+   * "indietro" del telefono non si può fermare con BrowserRouter (serve il
+   * router "data" di react-router): copre i casi più comuni, non tutti.
+   */
+  modificato?: boolean
 }
 
-export function Pagina({ titolo, indietro, azioni, sotto, fab, children, piena }: Props) {
-  const torna = useIndietro(indietro)
+export function Pagina({ titolo, indietro, azioni, sotto, fab, children, piena, modificato }: Props) {
+  const tornaSubito = useIndietro(indietro)
+  const { conferma } = useDialoghi()
+  const torna = async () => {
+    if (modificato && !(await conferma({ titolo: 'Uscire senza salvare?', testo: 'Le modifiche andranno perse.', conferma: 'Esci', pericolo: true }))) return
+    tornaSubito()
+  }
+  useEffect(() => {
+    if (!modificato) return
+    const avvisa = (e: BeforeUnloadEvent) => e.preventDefault()
+    window.addEventListener('beforeunload', avvisa)
+    return () => window.removeEventListener('beforeunload', avvisa)
+  }, [modificato])
   const conSchede = useContext(ConBarraSchede)
   const fondo = conSchede ? ALTEZZA_SCHEDE : 'env(safe-area-inset-bottom)'
   return (
@@ -46,7 +65,7 @@ export function Pagina({ titolo, indietro, azioni, sotto, fab, children, piena }
       <AppBar position="sticky" sx={{ pt: 'env(safe-area-inset-top)' }}>
         <Toolbar sx={{ gap: 0.5 }}>
           {indietro !== undefined && (
-            <IconButton edge="start" onClick={torna} aria-label="Indietro">
+            <IconButton edge="start" onClick={() => void torna()} aria-label="Indietro">
               <ArrowBack />
             </IconButton>
           )}
@@ -93,10 +112,13 @@ export function Pagina({ titolo, indietro, azioni, sotto, fab, children, piena }
   )
 }
 
-/** Rotella al centro, per le pagine che stanno caricando. */
-export function Caricamento() {
+/**
+ * Rotella per le pagine che stanno caricando: in alto al centro, oppure
+ * [alCentro] nel mezzo dello spazio libero (pagine "piena" e avvio dell'app).
+ */
+export function Caricamento({ alCentro }: { alCentro?: boolean }) {
   return (
-    <Box sx={{ display: 'flex', justifyContent: 'center', p: 4 }}>
+    <Box sx={alCentro ? { display: 'grid', placeItems: 'center', flexGrow: 1, minHeight: '50dvh' } : { display: 'flex', justifyContent: 'center', p: 4 }}>
       <CircularProgress />
     </Box>
   )

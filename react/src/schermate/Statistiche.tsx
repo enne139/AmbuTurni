@@ -13,15 +13,16 @@ import { db } from '../db/client'
 import { useAnagrafiche } from '../dati/Anagrafiche'
 import { useCaricamento } from '../dati/DatiContext'
 import { getStatistiche } from '../dati/helpers'
-import { useRicordato } from '../stato/ricordato'
-import { coloreDaHex, COLORI } from '../tema'
+import { filtroEsistente, useRicordato } from '../stato/ricordato'
+import { coloreDaHex, coloreLeggibile, COLORI } from '../tema'
 import { formatOre } from '../utils/format'
 
 // Statistiche con filtro per associazione (statistiche_screen.dart).
 
 export default function Statistiche() {
   const anag = useAnagrafiche()
-  const [filtro, setFiltro] = useRicordato<string | null>('statistiche.filtro', null)
+  const [filtroRicordato, setFiltro] = useRicordato<string | null>('statistiche.filtro', null)
+  const filtro = filtroEsistente(filtroRicordato, anag)
   const caricamento = useCaricamento(() => getStatistiche(db, filtro), [filtro])
 
   const chip = (id: string | null, nome: string, colore: string | null) => {
@@ -34,7 +35,8 @@ export default function Statistiche() {
         icon={sel ? <Check sx={{ color: `${accento} !important` }} /> : undefined}
         variant={sel ? 'filled' : 'outlined'}
         onClick={() => setFiltro(id)}
-        sx={{ flexShrink: 0, color: sel ? accento : 'text.secondary', bgcolor: sel ? alpha(accento, 0.25) : undefined }}
+        aria-pressed={sel}
+        sx={(t) => ({ flexShrink: 0, color: sel ? coloreLeggibile(accento, t) : 'text.secondary', bgcolor: sel ? alpha(accento, 0.25) : undefined })}
       />
     )
   }

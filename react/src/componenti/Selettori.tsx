@@ -26,6 +26,7 @@ interface PropsBase<T> {
 }
 
 function SelettoreConCrea<T extends { id: string }>(p: PropsBase<T>) {
+  const { avvisa } = useDialoghi()
   const valore = p.voci.find((v) => v.id === p.selezionato) ?? null
   const cerca = p.testoRicerca ?? p.etichetta
   return (
@@ -62,6 +63,8 @@ function SelettoreConCrea<T extends { id: string }>(p: PropsBase<T>) {
           variant={p.compatto ? 'standard' : 'outlined'}
           slotProps={{
             ...params.slotProps,
+            // Il titolo sta sopra, in una Typography: questo è il nome per i lettori di schermo.
+            htmlInput: { ...params.slotProps.htmlInput, 'aria-label': p.titoloCrea.replace(/^Nuov[oa] /, '') },
             input: {
               ...params.slotProps.input,
               ...(p.compatto ? { disableUnderline: true } : {}),
@@ -78,8 +81,14 @@ function SelettoreConCrea<T extends { id: string }>(p: PropsBase<T>) {
                         size="small"
                         color="primary"
                         onClick={async () => {
-                          const id = await p.crea()
-                          if (id) p.onChange(id)
+                          // Un errore del database (per esempio un nome già
+                          // usato) prima spariva: niente avviso e niente scelta.
+                          try {
+                            const id = await p.crea()
+                            if (id) p.onChange(id)
+                          } catch (e) {
+                            avvisa(`Non salvato: ${e instanceof Error ? e.message : String(e)}`)
+                          }
                         }}
                       >
                         <Add fontSize="small" />
@@ -136,7 +145,7 @@ export function SelettoreOspedale(p: {
   selezionato: string | null
   onChange: (id: string | null) => void
 }) {
-  const { chiediTesto } = useDialoghi()
+  const { chiediTesto, avvisa } = useDialoghi()
   const { datiCambiati } = useDati()
   return (
     <SelettoreConCrea
@@ -154,6 +163,12 @@ export function SelettoreOspedale(p: {
           campi: [{ etichetta: 'Nome', obbligatorio: true }, { etichetta: 'Città (opzionale)' }],
         })
         if (!v) return null
+        // Il nome è UNIQUE nel database: se c'è già si sceglie quello.
+        const esistente = p.ospedali.find((o) => o.nome === v[0])
+        if (esistente) {
+          avvisa(`"${v[0]}" c'è già: l'ho selezionato.`)
+          return esistente.id
+        }
         const id = await saveOspedale(db, { nome: v[0], citta: v[1] || null, via: null })
         datiCambiati()
         return id
@@ -167,7 +182,7 @@ export function SelettoreMateriale(p: {
   selezionato: string | null
   onChange: (id: string | null) => void
 }) {
-  const { chiediTesto } = useDialoghi()
+  const { chiediTesto, avvisa } = useDialoghi()
   const { datiCambiati } = useDati()
   return (
     <SelettoreConCrea
@@ -180,6 +195,11 @@ export function SelettoreMateriale(p: {
       crea={async () => {
         const v = await chiediTesto({ titolo: 'Nuovo materiale', campi: [{ etichetta: 'Nome', obbligatorio: true }] })
         if (!v) return null
+        const esistente = p.materiali.find((m) => m.nome === v[0])
+        if (esistente) {
+          avvisa(`"${v[0]}" c'è già: l'ho selezionato.`)
+          return esistente.id
+        }
         const id = await saveMateriale(db, v[0])
         datiCambiati()
         return id

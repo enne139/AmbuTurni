@@ -6,10 +6,10 @@ import VisibilityOutlined from '@mui/icons-material/VisibilityOutlined'
 import WifiOff from '@mui/icons-material/WifiOff'
 import { Box, Button, Card, CardActionArea, Chip, CircularProgress, IconButton, InputAdornment, TextField, Tooltip, Typography } from '@mui/material'
 import { alpha } from '@mui/material/styles'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { AccessoRichiesto } from '../../componenti/Accesso'
 import { useDialoghi } from '../../componenti/Dialoghi'
-import { Pagina } from '../../componenti/Pagina'
+import { Caricamento, Pagina } from '../../componenti/Pagina'
 import { useStatoApp } from '../../stato/StatoApp'
 import { COLORI } from '../../tema'
 import { Backend, messaggioErroreBackend, NonAutorizzato } from '../../utils/backend'
@@ -42,11 +42,16 @@ function Contenuto({ token }: { token: string }) {
   const [scelti, setScelti] = useState<Set<string>>(new Set())
   const [aprendo, setAprendo] = useState<string | null>(null)
 
+  // Numero dell'ultima richiesta: una risposta superata non vince sulla nuova.
+  const ultima = useRef(0)
   const carica = useCallback(async () => {
+    const richiesta = ++ultima.current
     setStato({ stato: 'caricamento' })
     try {
-      setStato({ stato: 'pronto', lista: await new Backend().getComunicati(token) })
+      const lista = await new Backend().getComunicati(token)
+      if (richiesta === ultima.current) setStato({ stato: 'pronto', lista })
     } catch (e) {
+      if (richiesta !== ultima.current) return
       if (e instanceof NonAutorizzato) logout()
       else setStato({ stato: 'errore', errore: messaggioErroreBackend(e) })
     }
@@ -85,11 +90,7 @@ function Contenuto({ token }: { token: string }) {
   }
 
   if (stato.stato === 'caricamento') {
-    return (
-      <Box sx={{ display: 'grid', placeItems: 'center', flexGrow: 1 }}>
-        <CircularProgress />
-      </Box>
-    )
+    return <Caricamento alCentro />
   }
   if (stato.stato === 'errore') {
     return (
@@ -141,6 +142,7 @@ function Contenuto({ token }: { token: string }) {
             const sel = scelti.has(t)
             return (
               <Chip
+                aria-pressed={sel}
                 key={t}
                 label={t}
                 variant={sel ? 'filled' : 'outlined'}

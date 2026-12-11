@@ -1,5 +1,5 @@
 import { Box, Button, Card, TextField, Typography } from '@mui/material'
-import { useEffect, useReducer, useState } from 'react'
+import { useEffect, useReducer, useRef, useState } from 'react'
 
 // Tutorial a schermo intero (widgets/tutorial_overlay.dart): uno sfondo
 // scuro con un "buco" sull'elemento spiegato e una card col testo. Niente
@@ -20,6 +20,9 @@ export interface PassoTutorial {
 
 const SCURO = 'rgba(0, 0, 0, 0.78)'
 
+/** La card del tutorial è un dialogo: i lettori di schermo leggono titolo e testo del passo. */
+const ruoloDialogo = { role: 'dialog', 'aria-modal': true, 'aria-labelledby': 'tutorial-titolo', 'aria-describedby': 'tutorial-testo' } as const
+
 export function Tutorial({ passi, onFine }: { passi: PassoTutorial[]; onFine: () => void }) {
   const [indice, setIndice] = useState(0)
   // Il testo sta qui e non nel passo: un nuovo disegno non lo perde.
@@ -29,6 +32,17 @@ export function Tutorial({ passi, onFine }: { passi: PassoTutorial[]; onFine: ()
   useEffect(() => {
     window.addEventListener('resize', ridisegna)
     return () => window.removeEventListener('resize', ridisegna)
+  }, [])
+
+  // Esc come "Salta", come per gli altri dialoghi.
+  const fine = useRef(onFine)
+  useEffect(() => {
+    fine.current = onFine
+  })
+  useEffect(() => {
+    const tasto = (e: KeyboardEvent) => e.key === 'Escape' && fine.current()
+    window.addEventListener('keydown', tasto)
+    return () => window.removeEventListener('keydown', tasto)
   }, [])
 
   const passo = passi[indice]
@@ -43,8 +57,10 @@ export function Tutorial({ passi, onFine }: { passi: PassoTutorial[]; onFine: ()
 
   const contenuto = (centrata: boolean) => (
     <Box sx={{ textAlign: centrata ? 'center' : 'start' }}>
-      <Typography sx={{ fontSize: 16, fontWeight: 600 }}>{passo.titolo}</Typography>
-      <Typography color="text.secondary" sx={{ mt: 1 }}>
+      <Typography id="tutorial-titolo" sx={{ fontSize: 16, fontWeight: 600 }}>
+        {passo.titolo}
+      </Typography>
+      <Typography id="tutorial-testo" color="text.secondary" sx={{ mt: 1 }}>
         {passo.descrizione}
       </Typography>
       {chiedeTesto && (
@@ -69,7 +85,8 @@ export function Tutorial({ passi, onFine }: { passi: PassoTutorial[]; onFine: ()
             {indice + 1}/{passi.length}
           </Typography>
         )}
-        <Button variant="contained" onClick={avanti}>
+        {/* Il fuoco entra nel tutorial: i lettori di schermo lo leggono subito. */}
+        <Button variant="contained" onClick={avanti} autoFocus={!chiedeTesto}>
           {chiedeTesto ? 'Continua' : indice + 1 === passi.length ? 'Fine' : 'Avanti'}
         </Button>
       </Box>
@@ -82,7 +99,9 @@ export function Tutorial({ passi, onFine }: { passi: PassoTutorial[]; onFine: ()
     // quasi sempre un tocco per chiudere la tastiera.
     return (
       <Box sx={{ position: 'fixed', inset: 0, zIndex: 1500, bgcolor: SCURO, display: 'grid', placeItems: 'center', px: 3 }}>
-        <Card sx={{ p: 2.5, maxWidth: 340, width: '100%' }}>{contenuto(true)}</Card>
+        <Card {...ruoloDialogo} sx={{ p: 2.5, maxWidth: 340, width: '100%' }}>
+          {contenuto(true)}
+        </Card>
       </Box>
     )
   }
@@ -110,6 +129,7 @@ export function Tutorial({ passi, onFine }: { passi: PassoTutorial[]; onFine: ()
         }}
       />
       <Card
+        {...ruoloDialogo}
         onClick={(e) => e.stopPropagation()}
         sx={{
           position: 'fixed',

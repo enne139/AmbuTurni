@@ -66,7 +66,7 @@ export function GrigliaEquipaggio({
   )
 }
 
-export const haEquipaggio = (e: Equipaggio, parte?: 1 | 2) =>
+const haEquipaggio = (e: Equipaggio, parte?: 1 | 2) =>
   RUOLI.some((r) => (parte !== 2 && e[campoRuolo(1, r.chiave)]) || (parte !== 1 && e[campoRuolo(2, r.chiave)]))
 
 /**

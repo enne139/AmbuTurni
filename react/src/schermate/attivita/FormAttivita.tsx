@@ -27,8 +27,8 @@ import { useAnagrafiche } from '../../dati/Anagrafiche'
 import { useCaricamento, useDati } from '../../dati/DatiContext'
 import { getAssistenzaById, getTurnoById, nuovoId, saveAssistenza, saveTurno } from '../../dati/helpers'
 import { assistenzaVuota, RUOLI, turnoVuoto, type Assistenza, type Turno } from '../../dati/modelli'
-import { coloreDaHex, COLORI } from '../../tema'
-import { formatOre, oggiIso, oreDaOrario, parseOre } from '../../utils/format'
+import { coloreDaHex, coloreLeggibile, COLORI } from '../../tema'
+import { daIso, formatOre, oggiIso, oreDaOrario, parseOre, pulito } from '../../utils/format'
 
 // Modulo di turni e assistenze (turno_form.dart, assistenza_form.dart): le
 // assistenze non hanno tipologie. L'associazione è l'unico campo
@@ -44,7 +44,8 @@ export default function FormAttivita({ tipo }: { tipo: Tipo }) {
   const [idNuovo] = useState(nuovoId)
   const caricamento = useCaricamento(async () => {
     if (!id) {
-      const data = /^\d{4}-\d{2}-\d{2}$/.test(query.get('data') ?? '') ? query.get('data')! : oggiIso()
+      // Dal calendario arriva ?data=: solo una data vera, altrimenti oggi.
+      const data = daIso(query.get('data')) ? query.get('data')! : oggiIso()
       return tipo === 'turno' ? turnoVuoto(idNuovo, data) : assistenzaVuota(idNuovo, data)
     }
     return tipo === 'turno' ? getTurnoById(db, id) : getAssistenzaById(db, id)
@@ -97,13 +98,16 @@ function Modulo({ tipo, titolo, iniziale }: { tipo: Tipo; titolo: string; inizia
   }
 
   async function salva() {
-    if (erroreOre) return
+    if (erroreOre) {
+      // Prima il tocco su Salva non faceva niente, senza dire perché.
+      avvisa(`Ore: ${erroreOre}`)
+      return
+    }
     if (!valori.associazione_id) {
       avvisa("Seleziona un'associazione")
       return
     }
     setSalvando(true)
-    const pulito = (s: string | null) => (s?.trim() ? s.trim() : null)
     const dati = { ...valori, ore: oreLette, orario: pulito(valori.orario), note: pulito(valori.note) }
     try {
       if (tipo === 'turno') await saveTurno(db, dati as Turno)
@@ -122,6 +126,7 @@ function Modulo({ tipo, titolo, iniziale }: { tipo: Tipo; titolo: string; inizia
     <Pagina
       titolo={titolo}
       indietro="/attivita"
+      modificato={!salvando && (JSON.stringify(valori) !== JSON.stringify(iniziale) || ore !== (iniziale.ore !== null ? formatOre(iniziale.ore) : ''))}
       azioni={
         salvando ? (
           <CircularProgress size={20} sx={{ m: 1.5 }} />
@@ -149,7 +154,7 @@ function Modulo({ tipo, titolo, iniziale }: { tipo: Tipo; titolo: string; inizia
             select
             value={valori.associazione_id ?? ''}
             onChange={(e) => imposta({ associazione_id: e.target.value || null })}
-            slotProps={{ select: { displayEmpty: true } }}
+            slotProps={{ select: { displayEmpty: true }, htmlInput: { 'aria-label': 'Associazione' } }}
           >
             <MenuItem value="" disabled>
               <Typography color="text.disabled">Seleziona associazione</Typography>
@@ -242,7 +247,8 @@ function Modulo({ tipo, titolo, iniziale }: { tipo: Tipo; titolo: string; inizia
                           tipologie: sel ? turno.tipologie.filter((x) => x !== t.id) : [...turno.tipologie, t.id],
                         })
                       }
-                      sx={{ color: sel ? accento : 'text.secondary', bgcolor: sel ? alpha(accento, 0.25) : undefined }}
+                      aria-pressed={sel}
+                      sx={(th) => ({ color: sel ? coloreLeggibile(accento, th) : 'text.secondary', bgcolor: sel ? alpha(accento, 0.25) : undefined })}
                     />
                   )
                 })}

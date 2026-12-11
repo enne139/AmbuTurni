@@ -3,7 +3,7 @@ import Close from '@mui/icons-material/Close'
 import { Box, Chip, CircularProgress, Divider, IconButton, MenuItem, Stack, TextField, Tooltip, Typography } from '@mui/material'
 import { alpha } from '@mui/material/styles'
 import { Fragment, useState } from 'react'
-import { useParams, useSearchParams } from 'react-router'
+import { useParams } from 'react-router'
 import { PallinoColore, SceltaConRicerca } from '../../componenti/CampiServizio'
 import { messaggio, useDialoghi } from '../../componenti/Dialoghi'
 import { Caricamento, Errore, Pagina, TitoloSezione, useIndietro } from '../../componenti/Pagina'
@@ -31,7 +31,6 @@ import { coloreCodice, coloreDaHex, COLORI } from '../../tema'
 
 export default function FormServizio() {
   const { id: turnoId = '', servizioId } = useParams()
-  const [query] = useSearchParams()
   const [idNuovo] = useState(nuovoId)
   const caricamento = useCaricamento(async (): Promise<Servizio | null> => {
     if (!servizioId) {
@@ -42,7 +41,8 @@ export default function FormServizio() {
         codice_uscita: null,
         ospedale_id: null,
         descrizione: null,
-        ordine: Number(query.get('ordine') ?? 0) || 0,
+        // L'ordine vero lo calcola saveServizio (in fondo all'elenco).
+        ordine: 0,
         campi: {},
       }
     }
@@ -159,6 +159,7 @@ function Modulo({ titolo, iniziale }: { titolo: string; iniziale: Servizio }) {
           const sel = scelto === c
           return (
             <Chip
+              aria-pressed={sel}
               key={c}
               label={c}
               variant={sel ? 'filled' : 'outlined'}
@@ -180,7 +181,7 @@ function Modulo({ titolo, iniziale }: { titolo: string; iniziale: Servizio }) {
             select
             value={valoreValido(campo, valore) ? (valore as string) : ''}
             onChange={(e) => imposta(campo.id, e.target.value || null)}
-            slotProps={{ select: { displayEmpty: true } }}
+            slotProps={{ select: { displayEmpty: true }, htmlInput: { 'aria-label': campo.nome } }}
           >
             <MenuItem value="">—</MenuItem>
             {campo.opzioni.map((o) => (
@@ -200,6 +201,7 @@ function Modulo({ titolo, iniziale }: { titolo: string; iniziale: Servizio }) {
               const colore = coloreDaHex(o.colore) ?? '#888888'
               return (
                 <Chip
+                  aria-pressed={sel}
                   key={o.id}
                   avatar={<PallinoColore colore={o.colore} />}
                   label={o.nome}
@@ -223,7 +225,7 @@ function Modulo({ titolo, iniziale }: { titolo: string; iniziale: Servizio }) {
             placeholder="Numero"
             value={testo(campo)}
             onChange={(e) => scrivi(campo.id, e.target.value)}
-            slotProps={{ htmlInput: { inputMode: 'decimal' } }}
+            slotProps={{ htmlInput: { inputMode: 'decimal', 'aria-label': campo.nome } }}
           />
         )
       case TIPO.orario: {
@@ -271,6 +273,7 @@ function Modulo({ titolo, iniziale }: { titolo: string; iniziale: Servizio }) {
               const sel = scelti.includes(o.id)
               return (
                 <Chip
+                  aria-pressed={sel}
                   key={o.id}
                   label={o.nome}
                   icon={sel ? <Check /> : undefined}
@@ -289,7 +292,7 @@ function Modulo({ titolo, iniziale }: { titolo: string; iniziale: Servizio }) {
         )
       }
       default:
-        return <TextField value={testo(campo)} onChange={(e) => scrivi(campo.id, e.target.value)} />
+        return <TextField value={testo(campo)} onChange={(e) => scrivi(campo.id, e.target.value)} slotProps={{ htmlInput: { 'aria-label': campo.nome } }} />
     }
   }
 
@@ -302,7 +305,7 @@ function Modulo({ titolo, iniziale }: { titolo: string; iniziale: Servizio }) {
           <TextField
             select
             value={sesso}
-            slotProps={{ select: { displayEmpty: true } }}
+            slotProps={{ select: { displayEmpty: true }, htmlInput: { 'aria-label': 'Sesso' } }}
             onChange={(e) => {
               const parti: Record<string, unknown> = { ...((campi[campo.id] as Record<string, unknown> | undefined) ?? {}) }
               if (e.target.value) parti.sesso = e.target.value
@@ -324,7 +327,7 @@ function Modulo({ titolo, iniziale }: { titolo: string; iniziale: Servizio }) {
             placeholder="Anni"
             value={testoEta(campo)}
             onChange={(e) => scrivi(`${campo.id}.eta`, e.target.value)}
-            slotProps={{ htmlInput: { inputMode: 'decimal' } }}
+            slotProps={{ htmlInput: { inputMode: 'decimal', 'aria-label': 'Età' } }}
           />
         </Box>
       </Stack>
@@ -335,6 +338,10 @@ function Modulo({ titolo, iniziale }: { titolo: string; iniziale: Servizio }) {
     <Pagina
       titolo={titolo}
       indietro={`/turni/${iniziale.turno_id}`}
+      modificato={
+        !salvando &&
+        (JSON.stringify(s) !== JSON.stringify(iniziale) || JSON.stringify(campi) !== JSON.stringify(iniziale.campi) || Object.keys(testi).length > 0)
+      }
       azioni={
         salvando ? (
           <CircularProgress size={20} sx={{ m: 1.5 }} />
@@ -367,6 +374,7 @@ function Modulo({ titolo, iniziale }: { titolo: string; iniziale: Servizio }) {
             minRows={4}
             maxRows={10}
             placeholder="Descrizione del servizio in markdown (opzionale)"
+            slotProps={{ htmlInput: { 'aria-label': 'Descrizione' } }}
             value={s.descrizione ?? ''}
             onChange={(e) => setS({ ...s, descrizione: e.target.value })}
           />
@@ -412,7 +420,7 @@ function OraConX({
         size={compatta ? 'small' : undefined}
         variant={compatta ? 'standard' : 'outlined'}
         sx={{ width: compatta ? 110 : undefined, fontVariantNumeric: 'tabular-nums' }}
-        slotProps={{ input: compatta ? { disableUnderline: true } : undefined }}
+        slotProps={{ input: compatta ? { disableUnderline: true } : undefined, htmlInput: { 'aria-label': 'Orario' } }}
       />
       {valore && (
         <Tooltip title={etichettaX}>

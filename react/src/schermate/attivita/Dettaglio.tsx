@@ -10,7 +10,8 @@ import { useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { ValoriCampiServizio } from '../../componenti/CampiServizio'
 import { messaggio, useDialoghi } from '../../componenti/Dialoghi'
-import { CardNote, CodiceChip, NotaMarkdown, RigaInfo } from '../../componenti/Elementi'
+import { CodiceChip, RigaInfo } from '../../componenti/Elementi'
+import { CardNote, NotaMarkdown } from '../../componenti/Note'
 import { CardEquipaggio } from '../../componenti/Equipaggio'
 import { Caricamento, Errore, Pagina, useIndietro } from '../../componenti/Pagina'
 import { db } from '../../db/client'
@@ -70,8 +71,11 @@ function Contenuto({ tipo, attivita, servizi }: { tipo: Tipo; attivita: Turno | 
   const { conferma, avvisa } = useDialoghi()
   const { datiCambiati } = useDati()
   // Frecce spente durante uno spostamento: tocchi rapidi partirebbero da
-  // indici vecchi e invertirebbero l'ordine atteso.
-  const [riordinando, setRiordinando] = useState(false)
+  // indici vecchi e invertirebbero l'ordine atteso. Restano spente finché
+  // non arriva la lista ricaricata (un altro array): prima si riaccendevano
+  // appena scritto, con a schermo ancora l'ordine vecchio.
+  const [listaSpostata, setListaSpostata] = useState<Servizio[] | null>(null)
+  const riordinando = listaSpostata === servizi
   const turno = tipo === 'turno' ? (attivita as Turno) : null
   const base = tipo === 'turno' ? `/turni/${attivita.id}` : `/assistenze/${attivita.id}`
 
@@ -106,14 +110,13 @@ function Contenuto({ tipo, attivita, servizi }: { tipo: Tipo; attivita: Turno | 
 
   async function sposta(da: number, a: number) {
     if (riordinando) return
-    setRiordinando(true)
+    setListaSpostata(servizi)
     try {
       await spostaServizio(db, attivita.id, da, a)
       datiCambiati()
     } catch (e) {
+      setListaSpostata(null)
       avvisa(`Errore durante il riordino: ${messaggio(e)}`)
-    } finally {
-      setRiordinando(false)
     }
   }
 
@@ -160,7 +163,7 @@ function Contenuto({ tipo, attivita, servizi }: { tipo: Tipo; attivita: Turno | 
                 variant="contained"
                 size="small"
                 startIcon={<Add />}
-                onClick={() => void navigate(`${base}/servizi/nuovo?ordine=${servizi.length}`)}
+                onClick={() => void navigate(`${base}/servizi/nuovo`)}
               >
                 Aggiungi
               </Button>

@@ -14,6 +14,12 @@ export const scansionePossibile = () => !!navigator.mediaDevices?.getUserMedia
 export function Scansione({ chiudi }: { chiudi: (esito: { valore: string; tipo: string | null } | null) => void }) {
   const video = useRef<HTMLVideoElement>(null)
   const [errore, setErrore] = useState<string | null>(null)
+  // [chiudi] arriva come funzione nuova a ogni render del modulo: in un ref,
+  // così un render del genitore non spegne e riaccende la fotocamera.
+  const chiudiRef = useRef(chiudi)
+  useEffect(() => {
+    chiudiRef.current = chiudi
+  })
 
   useEffect(() => {
     let flusso: MediaStream | null = null
@@ -25,9 +31,12 @@ export function Scansione({ chiudi }: { chiudi: (esito: { valore: string; tipo: 
       try {
         rilevatore = await creaRilevatore()
       } catch {
-        setErrore('Non riesco a caricare il lettore dei codici. Riprova con la rete attiva.')
+        if (attivo) setErrore('Non riesco a caricare il lettore dei codici. Riprova con la rete attiva.')
         return
       }
+      // Chiuso mentre si caricava il lettore (WebAssembly, qualche secondo):
+      // la richiesta del permesso comparirebbe dopo la chiusura.
+      if (!attivo) return
       try {
         // 1280 di larghezza se c'è: le barre sottili dei codici 1D a bassa
         // risoluzione non si leggono.
@@ -43,7 +52,7 @@ export function Scansione({ chiudi }: { chiudi: (esito: { valore: string; tipo: 
         await video.current.play()
         cerca()
       } catch {
-        setErrore('Non riesco ad aprire la fotocamera. Controlla il permesso nelle impostazioni del browser.')
+        if (attivo) setErrore('Non riesco ad aprire la fotocamera. Controlla il permesso nelle impostazioni del browser.')
       }
     }
     // Un frame ogni 200 ms basta, e la prima lettura valida chiude.
@@ -55,7 +64,7 @@ export function Scansione({ chiudi }: { chiudi: (esito: { valore: string; tipo: 
           const buono = letti.find((c) => c.rawValue)
           if (buono && attivo) {
             attivo = false
-            chiudi({ valore: buono.rawValue, tipo: tipoDaFormato(buono.format) })
+            chiudiRef.current({ valore: buono.rawValue, tipo: tipoDaFormato(buono.format) })
             return
           }
         } catch {
@@ -70,7 +79,7 @@ export function Scansione({ chiudi }: { chiudi: (esito: { valore: string; tipo: 
       clearTimeout(timer)
       flusso?.getTracks().forEach((t) => t.stop())
     }
-  }, [chiudi])
+  }, [])
 
   return (
     <Dialog fullScreen open onClose={() => chiudi(null)}>

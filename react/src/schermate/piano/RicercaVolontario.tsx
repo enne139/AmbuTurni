@@ -4,6 +4,7 @@ import { Navigate } from 'react-router'
 import { Pagina, useIndietro } from '../../componenti/Pagina'
 import { ETICHETTA_RUOLO, type SlotPiano } from '../../piano/pianoMensile'
 import { setGiorno, setNomeCercato, usePiano } from '../../piano/statoPiano'
+import { coloreLeggibile } from '../../tema'
 import { GIORNI_SETTIMANA } from '../../utils/format'
 import { colorePerSlot, titoloSlot } from './aspetto'
 
@@ -81,7 +82,7 @@ function Risultato({ slot, settimana, onClick }: { slot: SlotPiano; settimana: s
     <Card sx={{ mb: 1 }}>
       <CardActionArea onClick={onClick} sx={{ display: 'flex', justifyContent: 'flex-start', gap: 2, px: 2, py: 1 }}>
         <Box
-          sx={{
+          sx={(t) => ({
             width: 40,
             height: 40,
             flexShrink: 0,
@@ -92,8 +93,8 @@ function Risultato({ slot, settimana, onClick }: { slot: SlotPiano; settimana: s
             bgcolor: alpha(colore, 0.15),
             border: 1,
             borderColor: alpha(colore, 0.4),
-            color: colore,
-          }}
+            color: coloreLeggibile(colore, t),
+          })}
         >
           <Typography sx={{ fontSize: 9, fontWeight: 600, lineHeight: 1.2 }}>{settimana}</Typography>
           <Typography sx={{ fontSize: 13, fontWeight: 700, lineHeight: 1.2 }}>{slot.giorno}</Typography>
