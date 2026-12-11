@@ -7,13 +7,13 @@ import { Pagina } from '../../componenti/Pagina'
 // (server, servizi esterni, log), va aggiornata insieme al codice.
 
 /**
- * Da completare prima di pubblicare: chi risponde dei dati, come lo si
- * contatta e per quanto restano i log del server (dipende dal VPS, non da
- * questo repo).
+ * Chi risponde dei dati, come lo si contatta e per quanto restano i log del
+ * server (dipende dal VPS, non da questo repo). Se cambia qualcosa qui o
+ * nel testo, aggiornare anche AGGIORNATA.
  */
-const TITOLARE = '[nome e cognome del titolare]'
-const EMAIL = '[indirizzo email per le richieste sui dati]'
-const DURATA_LOG = '[per quanto restano i log, per esempio 14 giorni]'
+const TITOLARE = 'Simone Tandi'
+const EMAIL = 'enne888139@gmail.com'
+const DURATA_LOG = '14 giorni'
 const AGGIORNATA = '11 dicembre 2026'
 
 function Titolo({ children }: { children: ReactNode }) {
