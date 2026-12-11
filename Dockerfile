@@ -11,15 +11,24 @@
 # riproducibili — aggiornarla a mano quando si aggiorna Flutter in locale).
 FROM ghcr.io/cirruslabs/flutter:3.44.0 AS build-web
 WORKDIR /app
-COPY . .
+# Prima solo le dipendenze, poi solo i file che servono alla build web: con
+# il vecchio `COPY . .` qualunque modifica al repo (react/, backend/,
+# CLAUDE.md...) rifaceva da capo pub get e build Flutter.
+COPY pubspec.yaml pubspec.lock ./
+RUN flutter pub get
+COPY lib lib
+COPY web web
+COPY assets assets
 # I binari SQLite WASM non sono versionati (vedi .gitignore): vanno
 # rigenerati a ogni build, come in locale dopo un clone pulito.
 # Servita su /v1/ (--base-href) e senza manifest: resta raggiungibile per
 # esportare i dati, ma non si installa; l'app installata dal sito è React.
-RUN flutter pub get \
-    && dart run sqflite_common_ffi_web:setup \
+# I file di testo e il wasm si comprimono qui al livello massimo: nginx
+# serve il .gz già pronto (gzip_static in nginx.conf).
+RUN dart run sqflite_common_ffi_web:setup \
     && flutter build web --release --base-href /v1/ \
-    && rm build/web/manifest.json
+    && rm build/web/manifest.json \
+    && find build/web -type f \( -name '*.js' -o -name '*.css' -o -name '*.wasm' -o -name '*.json' -o -name '*.html' -o -name '*.svg' -o -name '*.otf' -o -name '*.ttf' \) -exec gzip -9 -k {} +
 
 # Stage 2: build del backend Go, binario statico (CGO_ENABLED=0: nessuna
 # libc richiesta nell'immagine finale, che non ha un toolchain Go).
@@ -37,12 +46,15 @@ RUN CGO_ENABLED=0 go build -o /ambuturni-backend .
 FROM node:26-alpine AS build-react
 WORKDIR /app/react
 COPY react/package.json react/package-lock.json ./
-RUN npm ci
+# Cache dei pacchetti scaricati tra una build e l'altra (BuildKit e Podman).
+RUN --mount=type=cache,target=/root/.npm npm ci
 COPY react/. .
 # La versione dell'app React è quella di pubspec.yaml (vite.config.ts la
 # legge da ../pubspec.yaml): una sola versione per Flutter e React.
 COPY pubspec.yaml /app/pubspec.yaml
-RUN npm run build
+# Come per Flutter: .gz pronti accanto ai file, per gzip_static.
+RUN npm run build \
+    && find dist -type f \( -name '*.js' -o -name '*.css' -o -name '*.wasm' -o -name '*.json' -o -name '*.html' -o -name '*.svg' \) -exec gzip -9 -k {} +
 
 # Stage 4: nginx (file statici React e Flutter + reverse proxy) e il binario del
 # backend, avviati insieme da docker-entrypoint.sh. Niente toolchain
@@ -60,6 +72,11 @@ COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY docker-entrypoint.sh /docker-entrypoint.sh
 RUN chmod +x /docker-entrypoint.sh
 EXPOSE 80
+# Controlla solo nginx (location /salute in nginx.conf, fuori dai log): i
+# file dell'app restano serviti anche con il backend fermo. Docker e Podman
+# non riavviano da soli un container "unhealthy": lo stato serve a vederlo
+# (docker ps, podman healthcheck) e a chi lo vuole usare.
+HEALTHCHECK --interval=30s --timeout=5s --retries=3 CMD wget -q -O /dev/null http://127.0.0.1/salute || exit 1
 # Configurazione del backend (DATABASE_URL, JWT_SECRET, ADMIN_USERNAME/
 # PASSWORD...) passata come variabili d'ambiente al container in produzione,
 # vedi backend/.env.example per l'elenco — qui non ci sono default sensati

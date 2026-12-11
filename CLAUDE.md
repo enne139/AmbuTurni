@@ -299,7 +299,7 @@ docker-entrypoint.sh                avvia backend Go in sottofondo + nginx in pr
 nginx.conf                          SPA fallback + cache statica + reverse proxy /api/ e
                                      /admin/ verso il backend Go + header X-Robots-Tag
                                      (sito non indicizzato, vedi Decisioni tecniche) +
-                                     header di sicurezza, CSP di React, IP reale
+                                     header di sicurezza, CSP di React, gzip, IP reale
                                      (vedi "Revisione completa" in Riscrittura React) +
                                      React alla radice (cache lunga su /assets/), Flutter su
                                      /v1/, /v2/ che rimanda alla radice
@@ -609,6 +609,10 @@ npm run build      # dist/, servita dall'immagine Docker alla radice
     browser apre come `https://evil.example/`. Ora il resto dell'indirizzo
     passa solo se comincia con una lettera o una cifra e ha caratteri da
     percorso (location a regex); tutto il resto va alla radice.
+  - **Compressione:** prima nginx non comprimeva niente, e il primo avvio
+    scaricava 3,4 MB (con gzip 1,3). Il Dockerfile crea i `.gz` al livello
+    massimo accanto ai file di React e di Flutter, nginx li serve con
+    `gzip_static`; `gzip on` copre le risposte del backend.
   - **Header di sicurezza** per tutto il sito (`nosniff`, `Referrer-Policy`,
     `Permissions-Policy`, `X-Frame-Options`, `server_tokens off`), e una
     **CSP** solo per React (`location /` e `/assets/`, dove stanno anche i
@@ -627,6 +631,16 @@ npm run build      # dist/, servita dall'immagine Docker alla radice
     `set_real_ip_from` (reti private) + `real_ip_header X-Real-IP`.
   - **Calendario fuori dai log:** `/api/calendario.ics` porta i turni nella
     query string, quindi `access_log off` (anche sull'nginx del server).
+  - **Docker:** lo stage Flutter copia prima `pubspec.*` e poi solo `lib`,
+    `web` e `assets` (prima `COPY . .` rifaceva la build Flutter a ogni
+    modifica di qualunque file); cache di npm; il backend gira come
+    `nobody` (`su -p` di busybox, che tiene le variabili d'ambiente);
+    `HEALTHCHECK` solo su nginx (`/salute`, fuori dai log): Docker e Podman
+    non riavviano da soli un container unhealthy, quindi il vecchio timore
+    di riavvii a catena non vale. La cache della build nella CI non c'è:
+    il driver docker di buildx non la esporta, e cambiare builder in un
+    workflow di release che non si può provare in locale non valeva il
+    rischio.
 
 ---
 
@@ -1802,7 +1816,8 @@ Actions (`build-android.yml`) usa `flutter build apk`.
     `HEALTHCHECK` Docker sul container intero, di proposito: farebbe
     riavviare anche nginx per un backend mal configurato, contraddicendo la
     scelta (sopra) di lasciare nginx a servire i file statici anche a
-    backend giù.
+    backend giù. (Superato il 2026-12-10: c'è un HEALTHCHECK solo su nginx,
+    vedi "Revisione completa" in Riscrittura React.)
 - **Aggiornamento dipendenze Flutter (2026-07-20), incluse le major**: fatto
   in una sessione dedicata separata dal giro di bug fix sopra (rimandato lì
   di proposito). `sqlite3` (^3.1.2→^3.5.0), `intl` (^0.19.0→^0.20.3), `uuid`
