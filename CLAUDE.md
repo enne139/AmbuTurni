@@ -384,7 +384,8 @@ react/
     │                          backend.ts (API condivisa), geocoding.ts, comunicati.ts,
     │                          tessere.ts, installazione.ts (pulsante Installa, ios(),
     │                          standalone()), rilevatoreCodici.ts (scanner delle tessere)
-    └── test/dbMemoria.ts     database in memoria per i test in Node
+    └── test/                 dbMemoria.ts (database in memoria per i test in Node),
+                               storageFinto.ts (localStorage finto)
 ```
 
 **Comandi** (dentro `react/`):
@@ -708,7 +709,9 @@ npm run build      # dist/, servita dall'immagine Docker alla radice
     Campi), funzioni doppie riunite (`due`, `pulito`, `coloreLibero`,
     `nomeTipologia`, rotella `Caricamento`), export inutili tolti,
     `"strict": true` scritto nei tsconfig (già il default di TypeScript 7,
-    ma non degli strumenti con TypeScript 5), SQLite Wasm 3.55.0-build1. Avvisi di oxlint accettati: `only-export-components`
+    ma non degli strumenti con TypeScript 5), SQLite Wasm 3.55.0-build1,
+    test per preferenze, client del backend, colori, ospedali, geocoding e
+    stato del Piano turni. Avvisi di oxlint accettati: `only-export-components`
     (tocca solo il ricaricamento a caldo in sviluppo) e `set-state-in-effect`
     (letture dal database negli effetti, il caso per cui servono).
 
