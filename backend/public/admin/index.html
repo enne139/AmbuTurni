@@ -1151,6 +1151,9 @@ async function salvaPasswordUtente(username) {
     });
     const dati = await resp.json().catch(() => ({}));
     if (!resp.ok) throw new Error(dati.error || 'Errore di salvataggio');
+    // Cambiando la propria password il token di prima non vale più: il
+    // backend manda quello nuovo.
+    if (dati.token) sessionStorage.setItem(TOKEN_KEY, dati.token);
     editingUtenteUsername = null;
     await caricaUtenti();
     toast('Password aggiornata.');

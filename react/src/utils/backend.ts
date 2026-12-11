@@ -1,3 +1,4 @@
+import { pulito } from './format'
 import { backendUrl } from './prefs'
 
 // Client del backend condiviso (backend/, Go), come lib/utils/backend_api.dart.
@@ -18,6 +19,21 @@ export function messaggioErroreBackend(e: unknown): string {
   return `Impossibile contattare il server. (${e instanceof Error ? e.message : String(e)})`
 }
 
+/**
+ * Indirizzo accettabile per il server: https, oppure http solo per un server
+ * sullo stesso computer (prove in sviluppo). In chiaro password e token
+ * viaggerebbero leggibili da chiunque sulla stessa rete.
+ */
+export function indirizzoSicuro(url: string): boolean {
+  try {
+    const u = new URL(url)
+    if (u.protocol === 'https:') return true
+    return u.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname)
+  } catch {
+    return false
+  }
+}
+
 /** Senza schema si assume https; niente barre finali, per attaccare il percorso. */
 export function normalizzaUrl(url: string): string {
   let u = url.trim()
@@ -29,6 +45,9 @@ export function normalizzaUrl(url: string): string {
 const TIMEOUT = 20_000
 // Più corto: serve solo al pulsante "verifica", che non deve far aspettare.
 const TIMEOUT_VERIFICA = 8_000
+// Più lungo per i file (PDF dei comunicati): su rete lenta un PDF di
+// qualche MB non arrivava nei 20 secondi delle altre chiamate.
+const TIMEOUT_FILE = 120_000
 
 export interface EsitoLogin {
   token: string
@@ -42,7 +61,7 @@ export class Backend {
     this.base = normalizzaUrl(base)
   }
 
-  private async chiama(percorso: string, opzioni: { metodo?: string; token?: string; corpo?: unknown } = {}): Promise<Response> {
+  private async chiama(percorso: string, opzioni: { metodo?: string; token?: string; corpo?: unknown; timeout?: number } = {}): Promise<Response> {
     const headers: Record<string, string> = {}
     if (opzioni.token) headers.Authorization = `Bearer ${opzioni.token}`
     if (opzioni.corpo !== undefined) headers['Content-Type'] = 'application/json'
@@ -50,7 +69,7 @@ export class Backend {
       method: opzioni.metodo ?? 'GET',
       headers,
       body: opzioni.corpo === undefined ? undefined : JSON.stringify(opzioni.corpo),
-      signal: AbortSignal.timeout(TIMEOUT),
+      signal: AbortSignal.timeout(opzioni.timeout ?? TIMEOUT),
     })
     if (!resp.ok) await lanciaErrore(resp)
     return resp
@@ -163,8 +182,14 @@ export class Backend {
     return { token: v.token, deveCambiarePassword: v.deveCambiarePassword === true }
   }
 
-  async cambiaPassword(token: string, passwordAttuale: string, passwordNuova: string): Promise<void> {
-    await this.chiama('/api/utenti/password', { metodo: 'PUT', token, corpo: { passwordAttuale, passwordNuova } })
+  /**
+   * Il token usato fin qui non vale più (il server lo lega alla password):
+   * restituisce quello nuovo, o null se il server non l'ha mandato (un
+   * backend di prima del 2026-12-10).
+   */
+  async cambiaPassword(token: string, passwordAttuale: string, passwordNuova: string): Promise<string | null> {
+    const v = await this.json('/api/utenti/password', { metodo: 'PUT', token, corpo: { passwordAttuale, passwordNuova } })
+    return isOggetto(v) && typeof v.token === 'string' && v.token ? v.token : null
   }
 
   async getComunicati(token: string): Promise<Record<string, unknown>[]> {
@@ -172,7 +197,7 @@ export class Backend {
   }
 
   async getComunicatoFile(token: string, id: string): Promise<Blob> {
-    return (await this.chiama(`/api/comunicati/${encodeURIComponent(id)}/file`, { token })).blob()
+    return (await this.chiama(`/api/comunicati/${encodeURIComponent(id)}/file`, { token, timeout: TIMEOUT_FILE })).blob()
   }
 }
 
@@ -221,7 +246,7 @@ export interface DatiMaterialeCondiviso {
 }
 
 /** Tollerante su campi strani; null solo se mancano id o materiale. */
-export function materialeCondivisoDaJson(m: Record<string, unknown>): MaterialeCondiviso | null {
+function materialeCondivisoDaJson(m: Record<string, unknown>): MaterialeCondiviso | null {
   const { id, materiale, quantita, createdAt } = m
   if (typeof id !== 'string' || !id || typeof materiale !== 'string' || !materiale) return null
   const testo = (v: unknown) => (typeof v === 'string' && v.trim() ? v : null)
@@ -247,7 +272,6 @@ function condivisoDaRisposta(v: unknown): MaterialeCondiviso {
 
 /** Campi vuoti come null: il corpo dice "nessuna unità", non "unità vuota". */
 export function datiMaterialeCondiviso(d: DatiMaterialeCondiviso): DatiMaterialeCondiviso {
-  const pulito = (s: string | null) => (s?.trim() ? s.trim() : null)
   return {
     materiale: d.materiale.trim(),
     quantita: d.quantita,
@@ -262,7 +286,7 @@ export function datiMaterialeCondiviso(d: DatiMaterialeCondiviso): DatiMateriale
 export const nomeMezzoValido = (nome: string) => /^[0-9]{2}$/.test(nome)
 
 /** Nomi validi, senza doppioni, in ordine (due cifre: alfabetico = numerico). */
-export function nomiMezzi(righe: unknown[]): string[] {
+function nomiMezzi(righe: unknown[]): string[] {
   const nomi = new Set<string>()
   for (const r of righe) {
     const nome = isOggetto(r) ? r.nome : r

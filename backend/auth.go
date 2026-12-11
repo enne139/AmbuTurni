@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"log"
 	"net/http"
@@ -69,7 +71,43 @@ func tokenTTL() time.Duration {
 // anche per le rotte admin.
 type claims struct {
 	Role string `json:"role"`
+	// VersionePassword lega il token alla password con cui è stato emesso
+	// (vedi versionePassword). Nei token emessi prima del 2026-12-10 manca:
+	// non valgono più, e chi li aveva rifà l'accesso una volta.
+	VersionePassword string `json:"pv,omitempty"`
 	jwt.RegisteredClaims
+}
+
+// poolAutenticazione è il database che roleMiddleware interroga a ogni
+// richiesta autenticata; lo imposta main dopo la connessione. Una variabile
+// del pacchetto invece di un parametro: i middleware avvolgono decine di
+// handler in main.go, che non avevano bisogno del pool per questo.
+var poolAutenticazione *pgxpool.Pool
+
+// versionePassword è un'impronta corta dell'hash bcrypt della password. Il
+// token la porta con sé e roleMiddleware la confronta con quella nel
+// database: quando la password cambia (cambio, reset dell'admin, ripristino
+// di un backup) i token emessi prima smettono di valere. Prima un token
+// valeva fino alla scadenza (30 giorni) qualunque cosa succedesse
+// all'account. Dall'impronta non si risale né alla password né all'hash.
+func versionePassword(hash string) string {
+	somma := sha256.Sum256([]byte(hash))
+	return hex.EncodeToString(somma[:8])
+}
+
+// emettiToken firma un JWT per username e ruolo, legato all'hash attuale
+// della sua password.
+func emettiToken(username, ruolo, hash string) (string, error) {
+	c := claims{
+		Role:             ruolo,
+		VersionePassword: versionePassword(hash),
+		RegisteredClaims: jwt.RegisteredClaims{
+			Subject:   username,
+			IssuedAt:  jwt.NewNumericDate(time.Now()),
+			ExpiresAt: jwt.NewNumericDate(time.Now().Add(tokenTTL())),
+		},
+	}
+	return jwt.NewWithClaims(jwt.SigningMethodHS256, c).SignedString(jwtSecret)
 }
 
 // seedAdmin crea l'utente admin iniziale dalle variabili d'ambiente, se non esiste già.
@@ -153,16 +191,20 @@ func listUsers(ctx context.Context, pool *pgxpool.Pool) ([]UserInfo, error) {
 // password lato utente-app (cambiaPasswordUtenteApp), qui non c'è un
 // "proprietario" del token che deve dimostrare di conoscere la password
 // attuale: è un reset amministrativo, non un self-service.
-func changeUserPassword(ctx context.Context, pool *pgxpool.Pool, username, nuovaPassword string) (bool, error) {
+//
+// Restituisce anche il nuovo hash: se l'admin ha cambiato la propria
+// password, il chiamante gli emette un token nuovo (quello vecchio non vale
+// più, vedi versionePassword).
+func changeUserPassword(ctx context.Context, pool *pgxpool.Pool, username, nuovaPassword string) (bool, string, error) {
 	hash, err := bcrypt.GenerateFromPassword([]byte(nuovaPassword), bcrypt.DefaultCost)
 	if err != nil {
-		return false, err
+		return false, "", err
 	}
 	tag, err := pool.Exec(ctx, "UPDATE users SET password_hash = $1 WHERE username = $2", string(hash), username)
 	if err != nil {
-		return false, err
+		return false, "", err
 	}
-	return tag.RowsAffected() > 0, nil
+	return tag.RowsAffected() > 0, string(hash), nil
 }
 
 // deleteUser elimina un utente admin per username; restituisce false se non
@@ -202,14 +244,7 @@ func login(ctx context.Context, pool *pgxpool.Pool, username, password string) (
 	if !utenteTrovato || !credenzialiValide {
 		return "", nil
 	}
-	c := claims{
-		Role: "admin",
-		RegisteredClaims: jwt.RegisteredClaims{
-			Subject:   username,
-			ExpiresAt: jwt.NewNumericDate(time.Now().Add(tokenTTL())),
-		},
-	}
-	return jwt.NewWithClaims(jwt.SigningMethodHS256, c).SignedString(jwtSecret)
+	return emettiToken(username, "admin", hash)
 }
 
 // --- Rate limit sui tentativi di login falliti ---
@@ -306,8 +341,18 @@ func usernameFromContext(r *http.Request) string {
 // (solo admin), utenteAuthMiddleware (solo utente-app) e
 // contentAuthMiddleware (admin o utente-app, per la sola lettura dei
 // contenuti riservati).
-func roleMiddleware(next http.HandlerFunc, ruoliAmmessi ...string) http.HandlerFunc {
+//
+// Oltre al token controlla l'account nel database: deve esistere ancora e
+// avere la stessa password di quando il token è stato emesso, altrimenti 401
+// (account eliminato o password cambiata: l'app torna al modulo di accesso).
+// Un utente-app che deve ancora cambiare la password provvisoria passa solo
+// dove ammettiPasswordProvvisoria è true (il cambio password): prima
+// l'obbligo stava solo nell'interfaccia, e il suo token leggeva già tutto.
+// Le risposte autenticate non vanno in nessuna cache (no-store): su un
+// dispositivo condiviso resterebbero sul disco anche dopo "Esci".
+func roleMiddleware(next http.HandlerFunc, ammettiPasswordProvvisoria bool, ruoliAmmessi ...string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
 		c, err := parseToken(r)
 		if err != nil {
 			writeError(w, http.StatusUnauthorized, "Token mancante o non valido")
@@ -324,26 +369,63 @@ func roleMiddleware(next http.HandlerFunc, ruoliAmmessi ...string) http.HandlerF
 			writeError(w, http.StatusUnauthorized, "Token non valido o scaduto")
 			return
 		}
+		hash, deveCambiare, trovato, err := statoAccount(r.Context(), c.Role, c.Subject)
+		if err != nil {
+			log.Printf("[auth] errore lettura account: %v\n", err)
+			writeError(w, http.StatusInternalServerError, "errore interno")
+			return
+		}
+		if !trovato || versionePassword(hash) != c.VersionePassword {
+			writeError(w, http.StatusUnauthorized, "Sessione scaduta: accedi di nuovo")
+			return
+		}
+		if deveCambiare && !ammettiPasswordProvvisoria {
+			writeError(w, http.StatusForbidden, "Prima cambia la password provvisoria")
+			return
+		}
 		next(w, r.WithContext(context.WithValue(r.Context(), ctxKeyUsername, c.Subject)))
 	}
+}
+
+// statoAccount legge l'hash della password del titolare di un token e, per
+// un utente-app, se deve ancora cambiare la password provvisoria. trovato è
+// false se l'account non esiste più.
+func statoAccount(ctx context.Context, ruolo, username string) (hash string, deveCambiare bool, trovato bool, err error) {
+	switch ruolo {
+	case "admin":
+		err = poolAutenticazione.QueryRow(ctx, "SELECT password_hash FROM users WHERE username = $1", username).Scan(&hash)
+	case "utente":
+		err = poolAutenticazione.QueryRow(ctx,
+			"SELECT password_hash, deve_cambiare_password FROM utenti_app WHERE username = $1", username).
+			Scan(&hash, &deveCambiare)
+	default:
+		return "", false, false, nil
+	}
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", false, false, nil
+	}
+	if err != nil {
+		return "", false, false, err
+	}
+	return hash, deveCambiare, true, nil
 }
 
 // authMiddleware: rotte riservate alla pagina admin (gestione ospedali,
 // fogli, materiali, utenti-app, comunicati...).
 func authMiddleware(next http.HandlerFunc) http.HandlerFunc {
-	return roleMiddleware(next, "admin")
+	return roleMiddleware(next, false, "admin")
 }
 
 // utenteAuthMiddleware: rotte che un account utente-app scrive su se stesso
 // (oggi solo il cambio password) — un token admin non è ammesso, non deve
 // poter agire "per conto" di un utente-app.
 func utenteAuthMiddleware(next http.HandlerFunc) http.HandlerFunc {
-	return roleMiddleware(next, "utente")
+	return roleMiddleware(next, true, "utente")
 }
 
 // contentAuthMiddleware: lettura dei contenuti riservati dell'app
 // (comunicati, repository-formazione) — sia un utente-app sia un admin
 // possono leggerli.
 func contentAuthMiddleware(next http.HandlerFunc) http.HandlerFunc {
-	return roleMiddleware(next, "admin", "utente")
+	return roleMiddleware(next, false, "admin", "utente")
 }

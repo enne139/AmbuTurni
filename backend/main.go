@@ -31,6 +31,7 @@ func main() {
 		log.Fatalf("[db] connessione fallita: %v", err)
 	}
 	defer pool.Close()
+	poolAutenticazione = pool
 
 	if err := initSchema(startupCtx, pool); err != nil {
 		log.Fatalf("[db] inizializzazione schema fallita: %v", err)
@@ -154,7 +155,8 @@ func main() {
 			writeError(w, http.StatusBadRequest, "la nuova password deve avere almeno 8 caratteri")
 			return
 		}
-		trovato, err := changeUserPassword(r.Context(), pool, r.PathValue("username"), body.Password)
+		username := r.PathValue("username")
+		trovato, hash, err := changeUserPassword(r.Context(), pool, username, body.Password)
 		if err != nil {
 			log.Printf("[auth] errore cambio password: %v\n", err)
 			writeError(w, http.StatusInternalServerError, "errore interno")
@@ -164,7 +166,19 @@ func main() {
 			writeError(w, http.StatusNotFound, "Utente non trovato")
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+		// L'admin ha cambiato la propria password: il suo token non vale più
+		// (vedi versionePassword), la pagina admin riceve quello nuovo.
+		if username != usernameFromContext(r) {
+			writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+			return
+		}
+		token, err := emettiToken(username, "admin", hash)
+		if err != nil {
+			log.Printf("[auth] errore emissione token: %v\n", err)
+			writeError(w, http.StatusInternalServerError, "errore interno")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "token": token})
 	}))
 
 	// --- UTENTI APP ---
@@ -220,7 +234,8 @@ func main() {
 			writeError(w, http.StatusBadRequest, "la nuova password deve avere almeno 8 caratteri")
 			return
 		}
-		err := cambiaPasswordUtenteApp(r.Context(), pool, usernameFromContext(r), body.PasswordAttuale, body.PasswordNuova)
+		username := usernameFromContext(r)
+		hash, err := cambiaPasswordUtenteApp(r.Context(), pool, username, body.PasswordAttuale, body.PasswordNuova)
 		if errors.Is(err, errPasswordAttualeErrata) {
 			writeError(w, http.StatusBadRequest, "password attuale errata")
 			return
@@ -230,7 +245,16 @@ func main() {
 			writeError(w, http.StatusInternalServerError, "errore interno")
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+		// Il token usato fin qui non vale più (la password è cambiata):
+		// l'app riceve quello nuovo. La versione Flutter lo ignora, e al
+		// primo 401 torna al modulo di accesso.
+		token, err := emettiToken(username, "utente", hash)
+		if err != nil {
+			log.Printf("[utenti] errore emissione token: %v\n", err)
+			writeError(w, http.StatusInternalServerError, "errore interno")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "token": token})
 	}))
 
 	// Creazione, elenco e revoca: protette da authMiddleware (solo admin).

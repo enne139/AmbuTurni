@@ -6,7 +6,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/golang-jwt/jwt/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/crypto/bcrypt"
@@ -127,14 +126,7 @@ func loginUtenteApp(ctx context.Context, pool *pgxpool.Pool, username, password 
 	if !utenteTrovato || !credenzialiValide {
 		return "", false, nil
 	}
-	c := claims{
-		Role: "utente",
-		RegisteredClaims: jwt.RegisteredClaims{
-			Subject:   username,
-			ExpiresAt: jwt.NewNumericDate(time.Now().Add(tokenTTL())),
-		},
-	}
-	token, err = jwt.NewWithClaims(jwt.SigningMethodHS256, c).SignedString(jwtSecret)
+	token, err = emettiToken(username, "utente", hash)
 	return token, deveCambiarePassword, err
 }
 
@@ -235,23 +227,26 @@ func upsertUtentiAppConHash(ctx context.Context, pool *pgxpool.Pool, righe []Ute
 // cambiaPasswordUtenteApp verifica passwordAttuale e, se corretta, aggiorna
 // l'hash e azzera deve_cambiare_password. username arriva sempre dal token
 // già validato (context, vedi usernameFromContext in auth.go), mai dal body.
-func cambiaPasswordUtenteApp(ctx context.Context, pool *pgxpool.Pool, username, passwordAttuale, passwordNuova string) error {
+// Restituisce il nuovo hash: il token usato fin qui non vale più (vedi
+// versionePassword), e il chiamante ne emette uno nuovo per chi ha cambiato
+// la password; quelli rubati o rimasti su altri dispositivi restano fuori.
+func cambiaPasswordUtenteApp(ctx context.Context, pool *pgxpool.Pool, username, passwordAttuale, passwordNuova string) (string, error) {
 	var hash string
 	if err := pool.QueryRow(ctx, "SELECT password_hash FROM utenti_app WHERE username = $1", username).Scan(&hash); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return errors.New("utente non trovato")
+			return "", errors.New("utente non trovato")
 		}
-		return err
+		return "", err
 	}
 	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(passwordAttuale)) != nil {
-		return errPasswordAttualeErrata
+		return "", errPasswordAttualeErrata
 	}
 	nuovoHash, err := bcrypt.GenerateFromPassword([]byte(passwordNuova), bcrypt.DefaultCost)
 	if err != nil {
-		return err
+		return "", err
 	}
 	_, err = pool.Exec(ctx,
 		`UPDATE utenti_app SET password_hash = $1, deve_cambiare_password = false WHERE username = $2`,
 		string(nuovoHash), username)
-	return err
+	return string(nuovoHash), err
 }

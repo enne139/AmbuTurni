@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react'
-import { Backend } from '../utils/backend'
+import { Backend, ErroreBackend, NonAutorizzato } from '../utils/backend'
 import { leggiBool, leggiStringa, PREF, scriviPref } from '../utils/prefs'
 import { caricaToolsAttivi } from './tools'
 
@@ -84,6 +84,15 @@ export function StatoAppProvider({ children }: { children: ReactNode }) {
   const [richiestaTutorial, setRichiestaTutorial] = useState(() => (leggiBool(PREF.tutorialCompletato) ? 0 : 1))
   const [nomeDalTutorial, setNomeDalTutorial] = useState<string | null>(null)
 
+  // Fuori dal useMemo: le schermate lo usano negli effetti, e una funzione
+  // nuova a ogni cambio dell'account li faceva ripartire.
+  const logout = useCallback(() => {
+    setAccount({ username: null, token: null, deveCambiarePassword: false })
+    scriviPref(PREF.accountToken, null)
+    scriviPref(PREF.accountUsername, null)
+    scriviPref(PREF.accountDeveCambiarePassword, null)
+  }, [])
+
   const scriviNavigazione = useCallback((n: Navigazione) => {
     setNavigazione(n)
     scriviPref(PREF.attivitaStatisticheAttive, n.attivitaStatisticheAttive)
@@ -136,17 +145,26 @@ export function StatoAppProvider({ children }: { children: ReactNode }) {
         scriviPref(PREF.accountDeveCambiarePassword, esito.deveCambiarePassword)
       },
       cambiaPassword: async (attuale, nuova) => {
-        if (!account.token) return
-        await new Backend().cambiaPassword(account.token, attuale, nuova)
-        setAccount({ ...account, deveCambiarePassword: false })
+        if (!account.token) throw new NonAutorizzato('Sessione scaduta: accedi di nuovo.')
+        let token: string | null
+        try {
+          token = await new Backend().cambiaPassword(account.token, attuale, nuova)
+        } catch (e) {
+          // 401: sessione non più valida (password cambiata altrove, account
+          // eliminato). La password attuale sbagliata è un 400, non esce.
+          if (e instanceof NonAutorizzato) logout()
+          throw e
+        }
+        if (!token) {
+          // Password cambiata, ma senza un token nuovo quello vecchio non vale più.
+          logout()
+          throw new ErroreBackend('Password cambiata: accedi di nuovo con quella nuova.')
+        }
+        setAccount({ ...account, token, deveCambiarePassword: false })
+        scriviPref(PREF.accountToken, token)
         scriviPref(PREF.accountDeveCambiarePassword, false)
       },
-      logout: () => {
-        setAccount({ username: null, token: null, deveCambiarePassword: false })
-        scriviPref(PREF.accountToken, null)
-        scriviPref(PREF.accountUsername, null)
-        scriviPref(PREF.accountDeveCambiarePassword, null)
-      },
+      logout,
 
       richiestaTutorial,
       richiediTutorial: () => setRichiestaTutorial((n) => n + 1),
@@ -167,7 +185,7 @@ export function StatoAppProvider({ children }: { children: ReactNode }) {
         setAccount(leggiAccount())
       },
     }),
-    [navigazione, toolsAttivi, account, richiestaTutorial, nomeDalTutorial, scriviNavigazione],
+    [navigazione, toolsAttivi, account, richiestaTutorial, nomeDalTutorial, scriviNavigazione, logout],
   )
   return <Contesto.Provider value={valore}>{children}</Contesto.Provider>
 }

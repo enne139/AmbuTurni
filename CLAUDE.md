@@ -641,6 +641,18 @@ npm run build      # dist/, servita dall'immagine Docker alla radice
     il driver docker di buildx non la esporta, e cambiare builder in un
     workflow di release che non si può provare in locale non valeva il
     rischio.
+  - **Token legati alla password (backend):** il JWT porta `pv`, i primi 8
+    byte dello SHA-256 dell'hash bcrypt, e `roleMiddleware` a ogni richiesta
+    controlla nel database che l'account esista ancora e che l'impronta sia
+    quella attuale. Così un cambio password, un reset dell'admin o un
+    account eliminato chiudono subito tutte le sessioni (prima un token
+    valeva 30 giorni comunque). Cambiando la propria password si riceve un
+    token nuovo nella risposta (React e pagina admin lo salvano); con un
+    server vecchio, che non lo manda, l'app esce. Chi ha la password
+    provvisoria riceve 403 ovunque tranne sul cambio password: prima
+    l'obbligo stava solo nell'interfaccia. Le risposte autenticate sono
+    `no-store`. I token di prima del 2026-12-10 non valgono più: si rifà
+    l'accesso una volta.
   - **Dati:** salvataggi con `INSERT … ON CONFLICT(id) DO UPDATE`, mai
     `REPLACE`, che cancella e reinserisce la riga e con le chiavi esterne
     `ON DELETE CASCADE` porterebbe via le righe figlie. Ordine dei nuovi
