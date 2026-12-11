@@ -390,8 +390,9 @@ react/
 npm install
 npm run dev        # http://localhost:5173/
 npm test           # Vitest
-npx tsc -b         # controllo dei tipi
+npx tsc -b         # controllo dei tipi (anche: npm run typecheck)
 npx oxlint         # lint
+npm run coverage   # righe non toccate dai test, report in coverage/
 npm run build      # dist/, servita dall'immagine Docker alla radice
 ```
 

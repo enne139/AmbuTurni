@@ -95,5 +95,7 @@ export default defineConfig({
     // Fuso dei volontari: i test su date e calendario (ora legale compresa)
     // danno lo stesso risultato su ogni computer.
     env: { TZ: 'Europe/Rome' },
+    // npm run coverage: quali righe i test non toccano (report in coverage/).
+    coverage: { include: ['src/**/*.{ts,tsx}'], exclude: ['src/**/*.test.ts', 'src/test/**'], reporter: ['text-summary', 'html'] },
   },
 })
